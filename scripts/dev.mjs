@@ -150,6 +150,10 @@ for (const [index, child] of children.entries()) {
   child.on('error', (error) => {
     spawnFailed.add(child);
     console.error(`Failed to start ${serviceName}:`, error);
+    if (shuttingDown) {
+      maybeFinishShutdown();
+      return;
+    }
     shutdown(1);
   });
   child.on('exit', (code, signal) => {

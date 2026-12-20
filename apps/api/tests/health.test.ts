@@ -170,7 +170,7 @@ describe('API health and middleware', () => {
     }
   });
 
-  it('does not log unhandled error when request body is aborted', async () => {
+  it('does not log unhandled error and destroys socket when request body is aborted', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const res = {
@@ -180,6 +180,7 @@ describe('API health and middleware', () => {
         locals: {} as Record<string, unknown>,
         getHeader: () => undefined,
         setHeader: vi.fn(),
+        destroy: vi.fn(),
         status: vi.fn().mockReturnThis(),
         json: vi.fn(),
       };
@@ -187,13 +188,44 @@ describe('API health and middleware', () => {
       const handler = createErrorHandler('production');
       handler(
         Object.assign(new Error('request aborted'), { type: 'request.aborted', status: 400 }),
-        {} as never,
+        { destroyed: true, aborted: true } as never,
         res as never,
         vi.fn(),
       );
 
       expect(errorSpy).not.toHaveBeenCalled();
+      expect(res.destroy).toHaveBeenCalledOnce();
       expect(res.status).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('responds 400 BAD_REQUEST instead of hanging when request.aborted fires on an open request', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const app = createApp({
+        environment: 'production',
+        registerExtraRoutes: (instance) => {
+          instance.get('/__test__/fake-abort', () => {
+            throw Object.assign(new Error('request aborted'), {
+              type: 'request.aborted',
+              status: 400,
+              expose: true,
+            });
+          });
+        },
+      });
+
+      const response = await request(app).get('/__test__/fake-abort');
+      expect(response.status).toBe(400);
+      expect(errorSpy).not.toHaveBeenCalled();
+      const parsed = apiErrorResponseSchema.safeParse(response.body);
+      expect(parsed.success).toBe(true);
+      if (!parsed.success) {
+        return;
+      }
+      expect(parsed.data.error.code).toBe('BAD_REQUEST');
     } finally {
       errorSpy.mockRestore();
     }
@@ -221,7 +253,7 @@ describe('API health and middleware', () => {
         registerExtraRoutes: (instance) => {
           instance.get('/__test__/boom', async () => {
             await Promise.resolve();
-            throw new Error('sensitive\r\nFAKE LOG LINE');
+            throw new Error('sensitive\r\n\u009b[31mFAKE\u0085\u2028LINE');
           });
         },
       });
@@ -235,6 +267,9 @@ describe('API health and middleware', () => {
       const logged = String(errorSpy.mock.calls[0]?.[0] ?? '');
       expect(logged).not.toContain('\r');
       expect(logged).not.toContain('\n');
+      expect(logged).not.toContain('\u009b');
+      expect(logged).not.toContain('\u0085');
+      expect(logged).not.toContain('\u2028');
 
       const parsed = apiErrorResponseSchema.safeParse(response.body);
       expect(parsed.success).toBe(true);

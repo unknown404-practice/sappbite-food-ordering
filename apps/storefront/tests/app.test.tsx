@@ -53,11 +53,21 @@ describe('Storefront shell', () => {
   it.each([
     '///',
     '//evil.example/api/v1',
+    '/\\evil.example',
+    '/api/v1\\evil',
     'javascript:alert(1)',
+    'http:localhost:4001/api/v1',
     'http://user:pass@localhost:4001/api/v1',
+    'http://:@localhost:4001/api/v1',
+    'http://@localhost:4001/api/v1',
     'http://localhost:4001/api/v1?debug=1',
+    'http://localhost:4001/api/v1?',
+    'http://localhost:4001/api/v1?/',
     'http://localhost:4001/api/v1#frag',
+    'http://localhost:4001/api/v1#',
+    'http://localhost:4001/\tapi/v1',
     '/api/v1?debug=1',
+    '/api/\nv1',
     'not-a-url',
   ])('rejects invalid API base URL: %s', (rawValue) => {
     expect(() => resolveApiBaseUrl(rawValue)).toThrow('Invalid VITE_API_BASE_URL');

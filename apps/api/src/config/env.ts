@@ -1,6 +1,20 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
 
 const BASE_10_PORT_PATTERN = /^[1-9]\d{0,4}$/;
+const DNS_HOSTNAME_PATTERN =
+  /^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*$/;
+
+function isValidApiHost(host: string): boolean {
+  if (isIP(host) !== 0) {
+    return true;
+  }
+  if (!DNS_HOSTNAME_PATTERN.test(host)) {
+    return false;
+  }
+  const lastLabel = host.split('.').pop() ?? '';
+  return !/^\d+$/.test(lastLabel);
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -8,10 +22,7 @@ const envSchema = z.object({
     .string()
     .trim()
     .min(1)
-    .refine(
-      (host) => !/\s/.test(host) && !host.includes('://'),
-      'API_HOST must be a hostname or IP address without whitespace or a URL scheme.',
-    )
+    .refine(isValidApiHost, 'API_HOST must be a valid hostname or unbracketed IP address.')
     .default('127.0.0.1'),
   API_PORT: z
     .string()

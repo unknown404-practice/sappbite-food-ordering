@@ -51,11 +51,25 @@ describe('API runtime env validation', () => {
     });
   });
 
-  it('rejects blank, spaced, or scheme-prefixed API_HOST values', () => {
-    expect(() => loadEnv({ API_HOST: '' })).toThrow('API_HOST');
-    expect(() => loadEnv({ API_HOST: '   ' })).toThrow('API_HOST');
-    expect(() => loadEnv({ API_HOST: '127.0.0.1 extra' })).toThrow('API_HOST');
-    expect(() => loadEnv({ API_HOST: 'http://127.0.0.1' })).toThrow('API_HOST');
+  it.each([
+    '',
+    '   ',
+    '127.0.0.1 extra',
+    'http://127.0.0.1',
+    'http:127.0.0.1',
+    '[::1]',
+    '127.0.0.1:4001',
+    '127.0.0.1/path',
+    'localhost?x=1',
+    'localhost#frag',
+    '999.999.999.999',
+  ])('rejects invalid API_HOST value: %s', (host) => {
+    expect(() => loadEnv({ API_HOST: host })).toThrow('API_HOST');
+  });
+
+  it('accepts valid DNS hostnames for API_HOST', () => {
+    expect(loadEnv({ API_HOST: 'localhost' }).API_HOST).toBe('localhost');
+    expect(loadEnv({ API_HOST: 'api.internal' }).API_HOST).toBe('api.internal');
   });
 
   it('rejects unsupported NODE_ENV values', () => {

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const [, , pkgName, ...rest] = process.argv;
 
@@ -10,12 +10,18 @@ if (!pkgName) {
 }
 
 const [packageId, binName, ...extraSegments] = pkgName.split(':');
+const PACKAGE_SEGMENT_PATTERN = /^[A-Za-z0-9._-]+$/;
 const packageSegments = packageId ? packageId.split('/') : [];
+const isValidSegment = (segment) =>
+  PACKAGE_SEGMENT_PATTERN.test(segment) && segment !== '.' && segment !== '..';
 const isValidPackageId =
   packageId &&
-  !packageId.includes('\\') &&
-  packageSegments.every((seg) => seg.length > 0 && seg !== '.' && seg !== '..') &&
-  (packageId.startsWith('@') ? packageSegments.length === 2 : packageSegments.length === 1);
+  (packageId.startsWith('@')
+    ? packageSegments.length === 2 &&
+      packageSegments[0].length > 1 &&
+      isValidSegment(packageSegments[0].slice(1)) &&
+      isValidSegment(packageSegments[1])
+    : packageSegments.length === 1 && isValidSegment(packageSegments[0]));
 
 if (
   !isValidPackageId ||
@@ -82,14 +88,17 @@ const binPath = resolve(packageDir, relativeBin);
 const binRelativeToPackage = relative(packageDir, binPath);
 if (
   binRelativeToPackage.length === 0 ||
-  binRelativeToPackage.startsWith('..') ||
+  binRelativeToPackage === '..' ||
+  binRelativeToPackage.startsWith(`..${sep}`) ||
   isAbsolute(binRelativeToPackage)
 ) {
   console.error(`Resolved CLI entrypoint escapes package directory for "${pkgName}": ${binPath}`);
   process.exit(1);
 }
-if (!existsSync(binPath)) {
-  console.error(`Resolved CLI entrypoint does not exist for "${pkgName}": ${binPath}`);
+if (!existsSync(binPath) || !statSync(binPath).isFile()) {
+  console.error(
+    `Resolved CLI entrypoint does not exist or is not a file for "${pkgName}": ${binPath}`,
+  );
   process.exit(1);
 }
 
