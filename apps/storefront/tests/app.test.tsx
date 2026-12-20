@@ -44,5 +44,22 @@ describe('Storefront shell', () => {
     expect(resolveApiBaseUrl('http://localhost:4001/api/v1///')).toBe(
       'http://localhost:4001/api/v1',
     );
+    expect(resolveApiBaseUrl('https://api.sappbite.example/api/v1/')).toBe(
+      'https://api.sappbite.example/api/v1',
+    );
+    expect(resolveApiBaseUrl('/api/v1/')).toBe('/api/v1');
+  });
+
+  it.each([
+    '///',
+    '//evil.example/api/v1',
+    'javascript:alert(1)',
+    'http://user:pass@localhost:4001/api/v1',
+    'http://localhost:4001/api/v1?debug=1',
+    'http://localhost:4001/api/v1#frag',
+    '/api/v1?debug=1',
+    'not-a-url',
+  ])('rejects invalid API base URL: %s', (rawValue) => {
+    expect(() => resolveApiBaseUrl(rawValue)).toThrow('Invalid VITE_API_BASE_URL');
   });
 });

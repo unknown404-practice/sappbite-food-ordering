@@ -23,6 +23,7 @@ export function createHealthRouter(environment: 'development' | 'test' | 'produc
       meta: { requestId },
     };
 
+    res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(payload);
   });
 

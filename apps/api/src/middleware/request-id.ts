@@ -5,7 +5,12 @@ const SAFE_REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 
 export function getRequestId(locals: Record<string, unknown>): string {
   const value = locals['requestId'];
-  return typeof value === 'string' && value.length > 0 ? value : `req_${randomUUID()}`;
+  if (typeof value === 'string' && value.length > 0) {
+    return value;
+  }
+  const generated = `req_${randomUUID()}`;
+  locals['requestId'] = generated;
+  return generated;
 }
 
 export const requestIdMiddleware: RequestHandler = (req, res, next) => {

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 const [, , pkgName, ...rest] = process.argv;
 
@@ -10,7 +10,18 @@ if (!pkgName) {
 }
 
 const [packageId, binName, ...extraSegments] = pkgName.split(':');
-if (!packageId || extraSegments.length > 0 || (binName !== undefined && binName.length === 0)) {
+const packageSegments = packageId ? packageId.split('/') : [];
+const isValidPackageId =
+  packageId &&
+  !packageId.includes('\\') &&
+  packageSegments.every((seg) => seg.length > 0 && seg !== '.' && seg !== '..') &&
+  (packageId.startsWith('@') ? packageSegments.length === 2 : packageSegments.length === 1);
+
+if (
+  !isValidPackageId ||
+  extraSegments.length > 0 ||
+  (binName !== undefined && binName.length === 0)
+) {
   console.error(`Invalid package specifier: ${pkgName}`);
   process.exit(1);
 }
@@ -68,6 +79,15 @@ if (typeof relativeBin !== 'string' || relativeBin.length === 0) {
 }
 
 const binPath = resolve(packageDir, relativeBin);
+const binRelativeToPackage = relative(packageDir, binPath);
+if (
+  binRelativeToPackage.length === 0 ||
+  binRelativeToPackage.startsWith('..') ||
+  isAbsolute(binRelativeToPackage)
+) {
+  console.error(`Resolved CLI entrypoint escapes package directory for "${pkgName}": ${binPath}`);
+  process.exit(1);
+}
 if (!existsSync(binPath)) {
   console.error(`Resolved CLI entrypoint does not exist for "${pkgName}": ${binPath}`);
   process.exit(1);
@@ -81,8 +101,11 @@ function stopChild(signal = 'SIGTERM') {
   }
 }
 
+const signalHandlers = new Map();
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => stopChild(signal));
+  const handler = () => stopChild(signal);
+  signalHandlers.set(signal, handler);
+  process.on(signal, handler);
 }
 
 if (typeof process.send === 'function') {
@@ -101,6 +124,11 @@ child.on('error', (error) => {
 
 child.on('exit', (code, signal) => {
   if (signal) {
+    // Remove our own handler before re-raising so POSIX delivers the default signal disposition.
+    const handler = signalHandlers.get(signal);
+    if (handler) {
+      process.removeListener(signal, handler);
+    }
     process.kill(process.pid, signal);
     return;
   }

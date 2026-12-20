@@ -24,11 +24,16 @@ function runStep(cwd, toolArgs) {
   });
 }
 
-await runStep(resolve(rootDir, 'packages', 'contracts'), [
-  'typescript:tsc',
-  '-p',
-  'tsconfig.build.json',
-]);
+try {
+  await runStep(resolve(rootDir, 'packages', 'contracts'), [
+    'typescript:tsc',
+    '-p',
+    'tsconfig.build.json',
+  ]);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
 
 const services = [
   {
@@ -58,6 +63,7 @@ const children = services.map((service) =>
 
 let shuttingDown = false;
 let forceExitTimer;
+const spawnFailed = new Set();
 
 function terminateTree(child, signal = 'SIGTERM') {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
@@ -102,7 +108,9 @@ function maybeFinishShutdown() {
   if (!shuttingDown) {
     return;
   }
-  const anyRunning = children.some((child) => child.exitCode === null && child.signalCode === null);
+  const anyRunning = children.some(
+    (child) => !spawnFailed.has(child) && child.exitCode === null && child.signalCode === null,
+  );
   if (!anyRunning) {
     if (forceExitTimer) {
       clearTimeout(forceExitTimer);
@@ -140,6 +148,7 @@ process.on('SIGTERM', () => shutdown(0));
 for (const [index, child] of children.entries()) {
   const serviceName = services[index]?.name ?? 'service';
   child.on('error', (error) => {
+    spawnFailed.add(child);
     console.error(`Failed to start ${serviceName}:`, error);
     shutdown(1);
   });

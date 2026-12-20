@@ -67,6 +67,19 @@ Independent skeptical review uncovered and fixed the following defects on `feat/
 6. **Test rigor (`packages/contracts/tests/contracts.test.ts`, `apps/api/tests/env.test.ts`, `apps/api/tests/health.test.ts`):** Split bundled negative schema test into independent `it.each` cases (including `+05:30` non-UTC offset and missing timezone); added tests for `413`, `415`, and blank/fractional/negative env values.
 7. **README accuracy (`README.md`):** Noted that `.env` file loading arrives on Day 2 (`TASK-2.1`) and Day 1 reads process environment variables with defaults.
 
+### Day 1 Deep Audit & Hardening Pass (`2026-12-20`)
+
+OCR delegation review (42/42 reviewable files plus 5 test files, baseline configs, and docs) and security-focused edge-case probes uncovered and fixed the following issues on `feat/day-01-foundation`:
+
+1. **Client 4xx errors misclassified as `500` (`apps/api/src/middleware/error-handler.ts`):** Malformed route-parameter percent-encoding (`URIError`, e.g. `/%E0%A4%A`), corrupt compressed bodies (`Z_DATA_ERROR`/`Z_BUF_ERROR`/`Z_NEED_DICT`/`ERR_BROTLI_DECOMPRESSION_FAILED`), and aborted bodies (`request.aborted`) previously returned `500 INTERNAL_SERVER_ERROR` and logged unhandled production errors. Added explicit `400` handling (`INVALID_REQUEST_URI`, `BAD_REQUEST`), early exit for destroyed/aborted responses, `AppError` status bounds validation (`400..599`), fallback `x-request-id` header sync, and ASCII control-character stripping in unhandled error logs.
+2. **Permissive `API_PORT` / `API_HOST` parsing (`apps/api/src/config/env.ts`):** `z.coerce.number()` previously accepted `0x10`, `0o10`, `0b10`, `1e3`, `+4001`, `4001.0`, and `04001`. Tightened `API_PORT` to strict base-10 integer strings (`1..65535`) and rejected whitespace/scheme prefixes in `API_HOST`.
+3. **Request ID fallback consistency & health caching (`apps/api/src/middleware/request-id.ts`, `apps/api/src/routes/health.ts`):** Persisted fallback IDs into `res.locals` so repeated `getRequestId` calls match; added `Cache-Control: no-store` on `/api/v1/health`.
+4. **API shutdown edge cases (`apps/api/src/server.ts`):** Guarded `shutdown()` when `!server.listening`, added `server.closeIdleConnections()` / timeout `server.closeAllConnections()`, and bracketed IPv6 hosts in the listening URL log.
+5. **Frontend `VITE_API_BASE_URL` validation (`apps/storefront/src/lib/env.ts`, `apps/admin/src/lib/env.ts`):** Rejected `'///'` (previously normalized to `''`), protocol-relative URLs (`//...`), non-HTTP(S) schemes (e.g. `javascript:`), embedded credentials, query strings, hashes, and malformed URLs while permitting `http(s)` URLs and relative `/...` paths.
+6. **CLI runner signal re-raise & path containment (`scripts/bin.mjs`, `scripts/dev.mjs`):** Removed registered `SIGINT`/`SIGTERM` handlers before re-raising signals so POSIX terminates with the child's signal disposition; rejected package specifier traversal and `bin` paths escaping `packageDir`; tracked failed-to-spawn children in `scripts/dev.mjs` so shutdown exits immediately instead of waiting 5s; handled `runStep` rejections without raw stack traces.
+7. **CI concurrency (`.github/workflows/ci.yml`):** Scoped `cancel-in-progress` to `pull_request` events so concurrent merges on `main` are not cancelled.
+8. **Updated verification:** `format:check`, type-aware `lint`, `typecheck`, `test` (`5` test files, `64` tests: contracts `9`, API `32`, storefront `12`, admin `11`), and `build` all exited `0`. Live compiled API smoke check returned HTTP `200` with `Cache-Control: no-store` on `/api/v1/health` and HTTP `400 BAD_REQUEST` with empty `stderr` on corrupt gzip payload. `npm audit` could not run (HTTP `403` blocked by environment proxy).
+
 ---
 
 ## Day 2 — Backend architecture, MongoDB, data models, and menu seeding
