@@ -23,12 +23,51 @@ export class AppError extends Error {
   }
 }
 
+interface HttpBodyError {
+  status?: unknown;
+  statusCode?: unknown;
+  type?: unknown;
+}
+
+function getHttpErrorStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const candidate = error as HttpBodyError;
+  if (typeof candidate.status === 'number') {
+    return candidate.status;
+  }
+  if (typeof candidate.statusCode === 'number') {
+    return candidate.statusCode;
+  }
+  return undefined;
+}
+
+function getBodyErrorType(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const candidate = error as HttpBodyError;
+  return typeof candidate.type === 'string' ? candidate.type : undefined;
+}
+
 function isBodyParseSyntaxError(error: unknown): boolean {
   return (
-    error instanceof SyntaxError &&
-    'status' in error &&
-    typeof error.status === 'number' &&
-    error.status === 400
+    (error instanceof SyntaxError && getHttpErrorStatus(error) === 400) ||
+    getBodyErrorType(error) === 'entity.parse.failed'
+  );
+}
+
+function isPayloadTooLargeError(error: unknown): boolean {
+  return getBodyErrorType(error) === 'entity.too.large' || getHttpErrorStatus(error) === 413;
+}
+
+function isUnsupportedMediaError(error: unknown): boolean {
+  const type = getBodyErrorType(error);
+  return (
+    type === 'charset.unsupported' ||
+    type === 'encoding.unsupported' ||
+    getHttpErrorStatus(error) === 415
   );
 }
 
@@ -79,6 +118,32 @@ export function createErrorHandler(environment: 'development' | 'test' | 'produc
         meta: { requestId },
       };
       res.status(400).json(body);
+      return;
+    }
+
+    if (isPayloadTooLargeError(err)) {
+      const body: ApiErrorResponse = {
+        success: false,
+        error: {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: 'Request body exceeds the maximum allowed size.',
+        },
+        meta: { requestId },
+      };
+      res.status(413).json(body);
+      return;
+    }
+
+    if (isUnsupportedMediaError(err)) {
+      const body: ApiErrorResponse = {
+        success: false,
+        error: {
+          code: 'UNSUPPORTED_MEDIA_TYPE',
+          message: 'Unsupported request body encoding or charset.',
+        },
+        meta: { requestId },
+      };
+      res.status(415).json(body);
       return;
     }
 

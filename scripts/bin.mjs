@@ -9,8 +9,8 @@ if (!pkgName) {
   process.exit(1);
 }
 
-const [packageId, binName] = pkgName.split(':');
-if (!packageId) {
+const [packageId, binName, ...extraSegments] = pkgName.split(':');
+if (!packageId || extraSegments.length > 0 || (binName !== undefined && binName.length === 0)) {
   console.error(`Invalid package specifier: ${pkgName}`);
   process.exit(1);
 }
@@ -41,10 +41,25 @@ const binField = manifest.bin;
 
 let relativeBin;
 if (typeof binField === 'string') {
+  const defaultName = packageId.split('/').pop();
+  if (binName !== undefined && binName !== defaultName) {
+    console.error(`Binary "${binName}" not found in package "${packageId}"`);
+    process.exit(1);
+  }
   relativeBin = binField;
 } else if (binField && typeof binField === 'object') {
-  const key = binName ?? packageId.split('/').pop();
-  relativeBin = (key ? binField[key] : undefined) ?? Object.values(binField)[0];
+  if (binName !== undefined) {
+    relativeBin = Object.hasOwn(binField, binName) ? binField[binName] : undefined;
+    if (typeof relativeBin !== 'string' || relativeBin.length === 0) {
+      console.error(`Binary "${binName}" not found in package "${packageId}"`);
+      process.exit(1);
+    }
+  } else {
+    const defaultName = packageId.split('/').pop();
+    relativeBin =
+      (defaultName && Object.hasOwn(binField, defaultName) ? binField[defaultName] : undefined) ??
+      Object.values(binField)[0];
+  }
 }
 
 if (typeof relativeBin !== 'string' || relativeBin.length === 0) {
@@ -53,14 +68,30 @@ if (typeof relativeBin !== 'string' || relativeBin.length === 0) {
 }
 
 const binPath = resolve(packageDir, relativeBin);
+if (!existsSync(binPath)) {
+  console.error(`Resolved CLI entrypoint does not exist for "${pkgName}": ${binPath}`);
+  process.exit(1);
+}
+
 const child = spawn(process.execPath, [binPath, ...rest], { stdio: 'inherit' });
 
+function stopChild(signal = 'SIGTERM') {
+  if (!child.killed && child.exitCode === null && child.signalCode === null) {
+    child.kill(signal);
+  }
+}
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    if (!child.killed && child.exitCode === null) {
-      child.kill(signal);
+  process.on(signal, () => stopChild(signal));
+}
+
+if (typeof process.send === 'function') {
+  process.on('message', (message) => {
+    if (message === 'sappbite:shutdown') {
+      stopChild('SIGTERM');
     }
   });
+  process.on('disconnect', () => stopChild('SIGTERM'));
 }
 
 child.on('error', (error) => {

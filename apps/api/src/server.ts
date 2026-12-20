@@ -6,7 +6,13 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 const env = loadEnv();
 const app = createApp({ environment: env.NODE_ENV });
 
-const server = app.listen(env.API_PORT, env.API_HOST, () => {
+const server = app.listen(env.API_PORT, env.API_HOST, (error?: Error) => {
+  if (error) {
+    console.error(
+      `Failed to start SappBite API on ${env.API_HOST}:${env.API_PORT}: ${error.message}`,
+    );
+    process.exit(1);
+  }
   console.log(
     `SappBite API listening on http://${env.API_HOST}:${env.API_PORT} (env=${env.NODE_ENV}, paymentMode=SIMULATION_ONLY)`,
   );

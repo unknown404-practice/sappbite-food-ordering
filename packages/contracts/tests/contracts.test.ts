@@ -38,22 +38,29 @@ describe('@sappbite/contracts', () => {
     expect(parsed.success).toBe(true);
   });
 
-  it('rejects non-UTC / malformed timestamps and unknown payment modes', () => {
-    const bad = {
+  it.each([
+    ['non-UTC offset timestamp', { timestamp: '2026-12-20T12:00:00+05:30' }],
+    ['timestamp missing timezone', { timestamp: '2026-12-20T06:30:00' }],
+    ['malformed timestamp', { timestamp: 'not-a-timestamp' }],
+    ['negative uptime', { uptimeSeconds: -1 }],
+    ['unknown payment mode', { paymentMode: 'LIVE_STRIPE' }],
+  ])('rejects invalid health payload field: %s', (_label, override) => {
+    const payload = {
       success: true,
       data: {
         status: 'ok',
         service: 'sappbite-api',
         version: '0.1.0',
-        timestamp: 'not-a-timestamp',
-        uptimeSeconds: -1,
+        timestamp: '2026-12-20T06:30:00.000Z',
+        uptimeSeconds: 12.34,
         environment: 'test',
-        paymentMode: 'LIVE_STRIPE',
+        paymentMode: 'SIMULATION_ONLY',
+        ...override,
       },
       meta: { requestId: 'req_bad' },
     };
 
-    const parsed = healthResponseSchema.safeParse(bad);
+    const parsed = healthResponseSchema.safeParse(payload);
     expect(parsed.success).toBe(false);
   });
 

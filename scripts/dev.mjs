@@ -1,65 +1,155 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const binRunner = resolve(rootDir, 'scripts', 'bin.mjs');
 const isWindows = process.platform === 'win32';
-const npmExecPath = process.env.npm_execpath;
 
-function spawnNpm(args) {
-  if (npmExecPath) {
-    return spawn(process.execPath, [npmExecPath, ...args], { stdio: 'inherit' });
-  }
-  return spawn(isWindows ? 'npm.cmd' : 'npm', args, {
-    stdio: 'inherit',
-    shell: isWindows,
-  });
-}
-
-function runStep(args) {
-  return new Promise((resolve, reject) => {
-    const child = spawnNpm(args);
-    child.on('error', reject);
-    child.on('exit', (code) => {
+function runStep(cwd, toolArgs) {
+  return new Promise((resolveStep, rejectStep) => {
+    const child = spawn(process.execPath, [binRunner, ...toolArgs], {
+      cwd,
+      stdio: 'inherit',
+    });
+    child.on('error', rejectStep);
+    child.on('exit', (code, signal) => {
       if (code === 0) {
-        resolve();
+        resolveStep();
       } else {
-        reject(new Error(`Command "npm ${args.join(' ')}" exited with code ${code ?? 'unknown'}`));
+        const reason = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`;
+        rejectStep(new Error(`Command "${toolArgs.join(' ')}" exited with ${reason}`));
       }
     });
   });
 }
 
-await runStep(['run', 'build', '-w', '@sappbite/contracts']);
+await runStep(resolve(rootDir, 'packages', 'contracts'), [
+  'typescript:tsc',
+  '-p',
+  'tsconfig.build.json',
+]);
 
-const workspaces = ['@sappbite/api', '@sappbite/storefront', '@sappbite/admin'];
-const children = workspaces.map((workspace) => spawnNpm(['run', 'dev', '-w', workspace]));
+const services = [
+  {
+    name: '@sappbite/api',
+    cwd: resolve(rootDir, 'apps', 'api'),
+    args: ['tsx', 'watch', 'src/server.ts'],
+  },
+  {
+    name: '@sappbite/storefront',
+    cwd: resolve(rootDir, 'apps', 'storefront'),
+    args: ['vite', '--port', '5174', '--strictPort'],
+  },
+  {
+    name: '@sappbite/admin',
+    cwd: resolve(rootDir, 'apps', 'admin'),
+    args: ['vite', '--port', '5175', '--strictPort'],
+  },
+];
+
+const children = services.map((service) =>
+  spawn(process.execPath, [binRunner, ...service.args], {
+    cwd: service.cwd,
+    stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+    detached: !isWindows,
+  }),
+);
 
 let shuttingDown = false;
+let forceExitTimer;
+
+function terminateTree(child, signal = 'SIGTERM') {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+
+  if (child.connected) {
+    try {
+      child.send('sappbite:shutdown');
+    } catch {
+      // Fall through to signal/tree termination.
+    }
+  }
+
+  if (isWindows) {
+    const result = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+      stdio: 'ignore',
+    });
+    if (result.status === 0) {
+      return;
+    }
+    try {
+      child.kill(signal);
+    } catch {
+      // Child already exited.
+    }
+    return;
+  }
+
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      // Child already exited.
+    }
+  }
+}
+
+function maybeFinishShutdown() {
+  if (!shuttingDown) {
+    return;
+  }
+  const anyRunning = children.some((child) => child.exitCode === null && child.signalCode === null);
+  if (!anyRunning) {
+    if (forceExitTimer) {
+      clearTimeout(forceExitTimer);
+      forceExitTimer = undefined;
+    }
+    process.exit(process.exitCode ?? 0);
+  }
+}
 
 function shutdown(exitCode = 0) {
   if (shuttingDown) {
     return;
   }
   shuttingDown = true;
+  process.exitCode = exitCode;
+
   for (const child of children) {
-    if (!child.killed && child.exitCode === null) {
-      child.kill('SIGTERM');
-    }
+    terminateTree(child, 'SIGTERM');
   }
-  setTimeout(() => process.exit(exitCode), 500).unref();
+
+  forceExitTimer = setTimeout(() => {
+    if (!isWindows) {
+      for (const child of children) {
+        terminateTree(child, 'SIGKILL');
+      }
+    }
+    process.exit(exitCode);
+  }, 5_000);
+  maybeFinishShutdown();
 }
 
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
 for (const [index, child] of children.entries()) {
-  const workspace = workspaces[index] ?? 'workspace';
+  const serviceName = services[index]?.name ?? 'service';
   child.on('error', (error) => {
-    console.error(`Failed to start ${workspace}:`, error);
+    console.error(`Failed to start ${serviceName}:`, error);
     shutdown(1);
   });
-  child.on('exit', (code) => {
-    if (!shuttingDown && code !== null && code !== 0) {
-      console.error(`${workspace} exited with code ${code}`);
-      shutdown(code);
+  child.on('exit', (code, signal) => {
+    if (shuttingDown) {
+      maybeFinishShutdown();
+      return;
     }
+    const reason = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`;
+    console.error(`${serviceName} exited unexpectedly with ${reason}`);
+    shutdown(code && code !== 0 ? code : 1);
   });
 }

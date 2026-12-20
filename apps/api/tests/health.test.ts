@@ -69,6 +69,39 @@ describe('API health and middleware', () => {
     expect(parsed.data.error.code).toBe('INVALID_JSON');
   });
 
+  it('returns 413 PAYLOAD_TOO_LARGE on oversized JSON body', async () => {
+    const app = createApp({ environment: 'test' });
+    const response = await request(app)
+      .post('/api/v1/health')
+      .set('content-type', 'application/json')
+      .send(JSON.stringify({ payload: 'x'.repeat(1_200_000) }));
+
+    expect(response.status).toBe(413);
+    const parsed = apiErrorResponseSchema.safeParse(response.body);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) {
+      return;
+    }
+    expect(parsed.data.error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('returns 415 UNSUPPORTED_MEDIA_TYPE on unsupported content encoding', async () => {
+    const app = createApp({ environment: 'test' });
+    const response = await request(app)
+      .post('/api/v1/health')
+      .set('content-type', 'application/json')
+      .set('content-encoding', 'unsupported-enc')
+      .send('{}');
+
+    expect(response.status).toBe(415);
+    const parsed = apiErrorResponseSchema.safeParse(response.body);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) {
+      return;
+    }
+    expect(parsed.data.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+  });
+
   it('formats AppError instances with optional field errors', async () => {
     const app = createApp({
       environment: 'test',
