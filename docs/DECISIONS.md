@@ -69,5 +69,5 @@
 - **Date:** 2026-12-20
 - **Status:** Accepted
 - **Context:** The target workspace path (`C:\Users\RANADEEP\Documents\Food Ordering & Management Platform\sappbite`) contains an ampersand (`&`). npm's generated Windows `.bin/*.cmd` shims fail under `cmd.exe` with `'Management' is not recognized as an internal or external command` because `%dp0%` expansion breaks at `&`.
-- **Decision:** Add a zero-dependency helper `scripts/bin.mjs` that resolves each package's JS `bin` entrypoint from `node_modules` and invokes it directly with `process.execPath` (no shell, no `.cmd` shim). Update workspace scripts to call `scripts/bin.mjs`. Keep `scripts/dev.mjs` using `process.execPath` + `npm_execpath`.
+- **Decision:** Add a zero-dependency helper `scripts/bin.mjs` that resolves each package's JS `bin` entrypoint from `node_modules` and invokes it directly with `process.execPath` (no shell, no `.cmd` shim). Update workspace scripts to call `scripts/bin.mjs`. Have `scripts/dev.mjs` spawn `scripts/bin.mjs` directly via `process.execPath` (no `npm_execpath`) with an IPC shutdown channel (`sappbite:shutdown`/`disconnect`) and tree termination fallback.
 - **Consequences:** All workspace scripts run reliably in paths containing `&` or spaces on Windows as well as on Linux/macOS CI without changing npm config globally or moving the user's directory.

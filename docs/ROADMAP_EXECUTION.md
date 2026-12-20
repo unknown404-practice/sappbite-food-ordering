@@ -7,7 +7,7 @@ Reference guide: `4.SappBite-Student-Project-Guide.pdf` (payment section overrid
 
 - **Target path:** `C:\Users\RANADEEP\Documents\Food Ordering & Management Platform\sappbite` (did not exist prior to Day 1; parent folder contained only the two source documents).
 - **Initial Git state:** No repository existed. Initialized with `git init -b main`. Day 1 work committed on branch `feat/day-01-foundation`. No remote URL configured yet.
-- **Installed tools:** Node.js `v24.15.0`, npm `11.12.1`, Git `2.53.0.windows.3` (global `init.defaultbranch` unset). Docker `29.9.2` noted in pre-inspection (sandbox config access denied). `mongod`, `mongosh`, and `gh` are not on `PATH`.
+- **Installed tools:** Node.js `v24.15.0`, npm `11.12.1`, Git `2.53.0.windows.3` (`init.defaultbranch=master` in system config; global unset). Docker `29.9.2` noted in pre-inspection (sandbox config access denied). `mongod`, `mongosh`, and `gh` are not on `PATH`.
 - **Port check (`4001`, `5174`, `5175`, `27017`):** No active listeners detected.
 - **MVP scope:** Customer storefront (menu discovery, auth, server-backed cart, delivery form, order creation/history, synthetic INR checkout simulator), separately protected admin console (dashboard, food CRUD + secure image upload, fulfillment status queue), Express 5 `/api/v1` REST API, MongoDB persistence with 32 seeded dishes across 8 categories (incl. Salad, Rolls, Dessert, Pasta, Noodles), Docker Compose, CI, and documentation.
 - **Explicit non-goals:** Real payment gateways/SDKs (no Stripe, no webhooks, no card/UPI/bank/wallet credentials), microservices, Kafka, Kubernetes, GraphQL, Redis, event sourcing, multi-tenant orgs, native mobile apps, and optional extras (favorites, coupons, reviews, live courier maps) until core gates pass.
@@ -44,7 +44,7 @@ Date: `2026-12-20` (local machine: Windows, Node.js `v24.15.0`, npm `11.12.1`)
 - **`npm run format:check`:** Passed (exit code 0).
 - **`npm run lint`:** Passed with type-aware ESLint and zero errors/warnings (exit code 0).
 - **`npm run typecheck`:** Passed across `@sappbite/contracts`, `@sappbite/api`, `@sappbite/storefront`, and `@sappbite/admin` (exit code 0).
-- **`npm run test`:** Passed — 5 test files, 22 tests total (`@sappbite/contracts`: 5, `@sappbite/api`: 10, `@sappbite/storefront`: 4, `@sappbite/admin`: 3).
+- **`npm run test`:** Passed — 5 test files, 29 tests total (`@sappbite/contracts`: 9, `@sappbite/api`: 13, `@sappbite/storefront`: 4, `@sappbite/admin`: 3), including the Day 1 review/fix additions in `5b3c184`.
 - **`npm run build`:** Passed — contracts (`tsc`), API (`tsc`), storefront (`tsc` + `vite build`), admin (`tsc` + `vite build`).
 - **Live runtime smoke checks:**
   - `node apps/api/dist/server.js` → `GET http://127.0.0.1:4001/api/v1/health` returned HTTP `200`, `x-powered-by` absent, `x-request-id` matching `meta.requestId`, `paymentMode: "SIMULATION_ONLY"`.
@@ -57,7 +57,7 @@ Date: `2026-12-20` (local machine: Windows, Node.js `v24.15.0`, npm `11.12.1`)
 
 ### Day 1 Review & Fix Pass (`2026-12-20`)
 
-Independent skeptical review uncovered and fixed the following defects on `feat/day-01-foundation`:
+Independent skeptical review uncovered and fixed the following defects on `feat/day-01-foundation` (fix commit `5b3c184`, initial docs commit `f82ad7e`):
 
 1. **Express 5 `app.listen` error callback ignored (`apps/api/src/server.ts`):** Express 5 passes bind errors (e.g. `EADDRINUSE`) to the `app.listen` callback instead of leaving them unhandled. Previously the API logged `listening` and exited `0` on port collision. Fixed to log the error to `stderr` and exit `1`.
 2. **Combined dev launcher shutdown & exit code (`scripts/dev.mjs`, `scripts/bin.mjs`):** Previously `scripts/dev.mjs` spawned via `npm` + `cmd.exe`, unref'd its shutdown timer without setting `process.exitCode` (exiting `0` when `@sappbite/admin` failed with code `1`), and left ports `4001`/`5174` orphaned on Windows (`child.kill('SIGTERM')` does not kill grandchildren). Fixed by spawning `scripts/bin.mjs` directly with an IPC shutdown channel (`disconnect`/`sappbite:shutdown`), `process.exitCode` preservation, and `taskkill /T /F` with `child.kill('SIGTERM')` fallback when `taskkill` returns non-zero (e.g. restricted sandbox environments).

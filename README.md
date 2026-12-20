@@ -52,7 +52,7 @@ On Windows PowerShell:
 Copy-Item .env.example .env
 ```
 
-> Note: On Day 1, the API reads runtime variables from the process environment (`NODE_ENV`, `API_HOST`, `API_PORT`) with the defaults shown above. Full `.env` file loading and Zod configuration validation for MongoDB, auth, CORS, and simulator flags arrive on Day 2 (`TASK-2.1`).
+> Note: On Day 1, the API reads runtime variables from the process environment with defaults matching `.env.example` (`NODE_ENV=development`, `API_HOST=127.0.0.1`, `API_PORT=4001`). Full `.env` file loading and Zod configuration validation for MongoDB, auth, CORS, and simulator flags arrive on Day 2 (`TASK-2.1`).
 
 Default local URLs:
 
