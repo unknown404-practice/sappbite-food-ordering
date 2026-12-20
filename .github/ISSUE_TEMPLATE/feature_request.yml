@@ -1,0 +1,39 @@
+name: Feature request
+description: Propose a new capability or enhancement for SappBite
+labels: ['feature']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        SappBite uses a fully synthetic internal payment simulator only. Do not request real payment gateway integrations.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What user or developer need does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Outline the expected behavior and scope.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: List verifiable conditions for completion.
+    validations:
+      required: true
+  - type: dropdown
+    id: roadmap_scope
+    attributes:
+      label: Scope relative to the 10-day roadmap
+      options:
+        - Mandatory roadmap item
+        - Optional enhancement (post-core gates)
+        - Out of scope / needs ADR
+    validations:
+      required: true
