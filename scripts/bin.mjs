@@ -1,0 +1,77 @@
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+const [, , pkgName, ...rest] = process.argv;
+
+if (!pkgName) {
+  console.error('Usage: node scripts/bin.mjs <package-name[:bin-name]> [args...]');
+  process.exit(1);
+}
+
+const [packageId, binName] = pkgName.split(':');
+if (!packageId) {
+  console.error(`Invalid package specifier: ${pkgName}`);
+  process.exit(1);
+}
+
+function findPackageDir(startDir, targetPackage) {
+  let current = resolve(startDir);
+  while (true) {
+    const candidate = join(current, 'node_modules', targetPackage);
+    if (existsSync(join(candidate, 'package.json'))) {
+      return candidate;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return null;
+    }
+    current = parent;
+  }
+}
+
+const packageDir = findPackageDir(process.cwd(), packageId);
+if (!packageDir) {
+  console.error(`Could not locate package "${packageId}" from ${process.cwd()}`);
+  process.exit(1);
+}
+
+const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+const binField = manifest.bin;
+
+let relativeBin;
+if (typeof binField === 'string') {
+  relativeBin = binField;
+} else if (binField && typeof binField === 'object') {
+  const key = binName ?? packageId.split('/').pop();
+  relativeBin = (key ? binField[key] : undefined) ?? Object.values(binField)[0];
+}
+
+if (typeof relativeBin !== 'string' || relativeBin.length === 0) {
+  console.error(`Could not resolve CLI entrypoint for "${pkgName}"`);
+  process.exit(1);
+}
+
+const binPath = resolve(packageDir, relativeBin);
+const child = spawn(process.execPath, [binPath, ...rest], { stdio: 'inherit' });
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    if (!child.killed && child.exitCode === null) {
+      child.kill(signal);
+    }
+  });
+}
+
+child.on('error', (error) => {
+  console.error(`Failed to execute ${pkgName}:`, error);
+  process.exit(1);
+});
+
+child.on('exit', (code, signal) => {
+  if (signal) {
+    process.kill(process.pid, signal);
+    return;
+  }
+  process.exit(code ?? 1);
+});
