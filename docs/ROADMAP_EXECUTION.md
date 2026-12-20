@@ -55,6 +55,18 @@ Date: `2026-12-20` (local machine: Windows, Node.js `v24.15.0`, npm `11.12.1`)
 - **CI workflow check:** `.github/workflows/ci.yml` validated structurally (least-privilege `permissions: contents: read`, `persist-credentials: false`, 40-char verified full commit SHAs for `actions/checkout@v6.1.0` and `actions/setup-node@v6.5.0`, no secrets). Remote GitHub execution pending repository URL.
 - **Unverified / deferred to remote URL:** GitHub Actions hosted run, protected `main` branch ruleset, CodeQL/secret scanning/Dependabot.
 
+### Day 1 Review & Fix Pass (`2026-12-20`)
+
+Independent skeptical review uncovered and fixed the following defects on `feat/day-01-foundation`:
+
+1. **Express 5 `app.listen` error callback ignored (`apps/api/src/server.ts`):** Express 5 passes bind errors (e.g. `EADDRINUSE`) to the `app.listen` callback instead of leaving them unhandled. Previously the API logged `listening` and exited `0` on port collision. Fixed to log the error to `stderr` and exit `1`.
+2. **Combined dev launcher shutdown & exit code (`scripts/dev.mjs`, `scripts/bin.mjs`):** Previously `scripts/dev.mjs` spawned via `npm` + `cmd.exe`, unref'd its shutdown timer without setting `process.exitCode` (exiting `0` when `@sappbite/admin` failed with code `1`), and left ports `4001`/`5174` orphaned on Windows (`child.kill('SIGTERM')` does not kill grandchildren). Fixed by spawning `scripts/bin.mjs` directly with an IPC shutdown channel (`disconnect`/`sappbite:shutdown`), `process.exitCode` preservation, and `taskkill /T /F` with `child.kill('SIGTERM')` fallback when `taskkill` returns non-zero (e.g. restricted sandbox environments).
+3. **Silent binary fallback on explicit `:binName` (`scripts/bin.mjs`):** Requesting `typescript:nonexistent` previously fell back to `Object.values(binField)[0]` and exited `0` running `tsc`. Fixed to reject unknown explicit binary names, malformed specifiers, and missing entrypoint files with exit code `1`.
+4. **Oversized JSON body & unsupported encoding errors (`apps/api/src/middleware/error-handler.ts`):** JSON payloads over `1mb` previously returned `500 INTERNAL_SERVER_ERROR` instead of `413 PAYLOAD_TOO_LARGE` (roadmap Section 6.1). Added `413` (`entity.too.large`) and `415` (`charset.unsupported` / `encoding.unsupported`) envelope handling with tests.
+5. **Windows clone line-ending guard (`.gitattributes`):** Added `* text=auto eol=lf` so Windows clones with `core.autocrlf=true` preserve LF and pass Prettier `format:check`.
+6. **Test rigor (`packages/contracts/tests/contracts.test.ts`, `apps/api/tests/env.test.ts`, `apps/api/tests/health.test.ts`):** Split bundled negative schema test into independent `it.each` cases (including `+05:30` non-UTC offset and missing timezone); added tests for `413`, `415`, and blank/fractional/negative env values.
+7. **README accuracy (`README.md`):** Noted that `.env` file loading arrives on Day 2 (`TASK-2.1`) and Day 1 reads process environment variables with defaults.
+
 ---
 
 ## Day 2 — Backend architecture, MongoDB, data models, and menu seeding
