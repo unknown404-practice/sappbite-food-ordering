@@ -1,0 +1,31 @@
+{
+  "name": "@sappbite/storefront",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ../../scripts/bin.mjs vite --port 5174 --strictPort",
+    "build": "node ../../scripts/bin.mjs typescript:tsc -p tsconfig.json --noEmit && node ../../scripts/bin.mjs vite build",
+    "preview": "node ../../scripts/bin.mjs vite preview --port 5174 --strictPort",
+    "typecheck": "node ../../scripts/bin.mjs typescript:tsc -p tsconfig.json --noEmit",
+    "test": "node ../../scripts/bin.mjs vitest run"
+  },
+  "dependencies": {
+    "@sappbite/contracts": "0.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router-dom": "7.18.8"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.3.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

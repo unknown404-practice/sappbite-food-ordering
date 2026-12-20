@@ -1,0 +1,31 @@
+{
+  "name": "@sappbite/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/bin.mjs typescript:tsc -p tsconfig.build.json",
+    "typecheck": "node ../../scripts/bin.mjs typescript:tsc -p tsconfig.json --noEmit",
+    "test": "node ../../scripts/bin.mjs vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

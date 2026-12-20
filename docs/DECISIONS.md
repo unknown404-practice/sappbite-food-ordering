@@ -1,0 +1,73 @@
+# Architecture Decision Records (ADRs)
+
+## ADR-001: Fully Synthetic Internal Payment Simulator
+
+- **Date:** 2026-12-20
+- **Status:** Accepted (Mandatory Owner Override)
+- **Context:** The original student guide (`4.SappBite-Student-Project-Guide.pdf`) references Stripe Checkout in INR. The master roadmap (`SappBite_10_Day_Antigravity_Roadmap_Synthetic_Payments.md`) overrides that requirement.
+- **Decision:** Implement an entirely internal TypeScript `PaymentSimulator` module (`provider: SAPPBITE_INTERNAL_SIMULATOR`, `isSimulated: true`). Do not install payment SDKs, configure provider credentials, expose webhook routes, or collect card/UPI/bank/wallet credentials. Every payment-related UI and record must display: `SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED AND NO MONEY IS MOVED.`
+- **Consequences:** All checkout scenarios (`APPROVE`, `DECLINE`, `CANCEL`, `PROCESSING`, `TIMEOUT`) are deterministic, persisted, and idempotent without external dependencies or money movement.
+
+## ADR-002: npm Workspaces Monorepo Layout
+
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Context:** SappBite comprises three deployable apps (API, storefront, admin) and shared API DTO contracts.
+- **Decision:** Use a single npm workspaces monorepo with `apps/api`, `apps/storefront`, `apps/admin`, and `packages/contracts`, managed by one root `package-lock.json` and `save-exact=true`. Avoid creating empty future-day directories on Day 1.
+- **Consequences:** Frontends consume only `@sappbite/contracts` (Zod schemas, types, constants), never backend implementation or Mongoose models.
+
+## ADR-003: Runtime, TypeScript, and Tooling Baseline
+
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Context:** Local Node is `v24.15.0` (npm `11.12.1`). Registry `latest` for `typescript` is `7.1.2`, and `@types/node` is `26.6.12`, while `typescript-eslint@8.76.0` requires `typescript >=4.8.4 <6.1.0`.
+- **Decision:** Standardize on Node `24.x` (`.nvmrc: 24`), `@types/node@24.19.5`, and `typescript@5.9.3` (with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `verbatimModuleSyntax`, `isolatedModules`). Pair Express `5.3.0`, React `19.3.1`, Vite `8.4.4`, Zod `4.6.7`, Vitest `5.1.2`, and ESLint `10.17.0` with type-aware linting.
+- **Consequences:** Consistent behavior across local dev, CI, and future Docker images without peer dependency overrides or suppressed lint/compiler errors.
+
+## ADR-004: Integer Paise Monetary Policy
+
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Context:** Floating-point arithmetic introduces rounding defects in monetary totals.
+- **Decision:** Store and compute all INR monetary values as integer paise on the server. Format as rupees strictly at the UI layer via a shared formatter (added with catalog work on Day 4). Never trust client-supplied prices or totals.
+- **Consequences:** Deterministic, exact order and synthetic payment calculations.
+
+## ADR-005: Default Local Development Ports
+
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Context:** The student guide specifies storefront `5174`, admin `5175`, API `4001`, and MongoDB `27017`. Port inspection confirmed no active listeners on those ports.
+- **Decision:** Use `4001` (API), `5174` (storefront), `5175` (admin), and `27017` (MongoDB from Day 2). Configure `strictPort: true` on both Vite dev servers so port collisions fail explicitly instead of silently shifting ports.
+- **Consequences:** Predictable local URLs and CORS origin configuration across apps, `.env.example`, README, and future Docker Compose.
+
+## ADR-006: Versioned REST Envelope and UTC Timestamps
+
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Context:** Consistent API contracts across storefront and admin simplify validation and error handling.
+- **Decision:** Prefix all REST endpoints with `/api/v1`. Return `{ success: true, data, meta: { requestId } }` for success and `{ success: false, error: { code, message, fields? }, meta: { requestId } }` for errors. Echo safe inbound `x-request-id` headers (bounded charset/length) or generate `req_<uuid>`. Use UTC timestamps in storage and ISO-8601 strings (`Z`) in API responses.
+- **Consequences:** Standardized client parsing and traceable server errors without leaking stack traces in production.
+
+## ADR-007: ESM Module Strategy and Built Shared Contracts
+
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Context:** Modern Node 24, Vite 8, Vitest 5, and Express 5 support native ESM cleanly.
+- **Decision:** Set `"type": "module"` across all workspaces. Compile `packages/contracts` and `apps/api` with `module: "NodeNext"` / `moduleResolution: "NodeNext"`; configure Vite apps with `module: "ESNext"` / `moduleResolution: "Bundler"` and `noEmit: true`. Root `build`, `typecheck`, `test`, and `dev` scripts compile `@sappbite/contracts` first so consumers resolve real declarations and runtime exports.
+- **Consequences:** Eliminates CJS/ESM interop hacks and matches production build resolution in tests.
+
+## ADR-008: Local-Only Git Workflow Pending Remote URL
+
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Context:** The project starts in a new directory with no GitHub remote repository URL yet.
+- **Decision:** Initialize Git locally on `main`, create baseline commit on `main`, and execute Day 1 work on branch `feat/day-01-foundation` using Conventional Commits. Defer remote push, branch protection, and GitHub-hosted CI execution until the owner supplies the repository URL.
+- **Consequences:** Clean PR-ready history without fabricating remote state or GitHub Actions run results.
+
+## ADR-009: Cross-Platform Node CLI Runner for Windows Paths Containing `&`
+
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Context:** The target workspace path (`C:\Users\RANADEEP\Documents\Food Ordering & Management Platform\sappbite`) contains an ampersand (`&`). npm's generated Windows `.bin/*.cmd` shims fail under `cmd.exe` with `'Management' is not recognized as an internal or external command` because `%dp0%` expansion breaks at `&`.
+- **Decision:** Add a zero-dependency helper `scripts/bin.mjs` that resolves each package's JS `bin` entrypoint from `node_modules` and invokes it directly with `process.execPath` (no shell, no `.cmd` shim). Update workspace scripts to call `scripts/bin.mjs`. Have `scripts/dev.mjs` spawn `scripts/bin.mjs` directly via `process.execPath` (no `npm_execpath`) with an IPC channel (`sappbite:shutdown`, with `disconnect` handled in `scripts/bin.mjs`) and immediate process-tree termination (`taskkill /T /F` on Windows; `process.kill(-child.pid, signal)` on POSIX with `detached: !isWindows`), falling back to `child.kill(signal)` if tree termination fails.
+- **Consequences:** All workspace scripts run reliably in paths containing `&` or spaces on Windows as well as on Linux/macOS CI without changing npm config globally or moving the user's directory.
