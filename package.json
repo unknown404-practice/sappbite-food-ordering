@@ -19,7 +19,7 @@
     "dev:admin": "npm run build -w @sappbite/contracts && npm run dev -w @sappbite/admin",
     "build": "npm run build -w @sappbite/contracts && npm run build -w @sappbite/api && npm run build -w @sappbite/storefront && npm run build -w @sappbite/admin",
     "typecheck": "npm run build -w @sappbite/contracts && npm run typecheck --workspaces",
-    "lint": "node scripts/bin.mjs eslint .",
+    "lint": "npm run build -w @sappbite/contracts && node scripts/bin.mjs eslint .",
     "format": "node scripts/bin.mjs prettier --write .",
     "format:check": "node scripts/bin.mjs prettier --check .",
     "test": "npm run build -w @sappbite/contracts && npm run test --workspaces"
