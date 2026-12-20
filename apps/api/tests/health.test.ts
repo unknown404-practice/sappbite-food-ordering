@@ -3,6 +3,7 @@ import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { AppError } from '../src/middleware/error-handler.js';
+import { getRequestId } from '../src/middleware/request-id.js';
 
 describe('API health and middleware', () => {
   it('GET /api/v1/health returns a valid health envelope without x-powered-by', async () => {
@@ -11,6 +12,7 @@ describe('API health and middleware', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers['x-powered-by']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
 
     const parsed = healthResponseSchema.safeParse(response.body);
     expect(parsed.success).toBe(true);
@@ -125,7 +127,125 @@ describe('API health and middleware', () => {
     expect(parsed.data.error.fields).toEqual({ name: ['Required.'] });
   });
 
-  it('handles unexpected errors without leaking stack traces in production', async () => {
+  it('returns 400 INVALID_REQUEST_URI for malformed percent-encoding in route params', async () => {
+    const app = createApp({
+      environment: 'production',
+      registerExtraRoutes: (instance) => {
+        instance.get('/__test__/items/:id', (req, res) => {
+          res.json({ id: req.params['id'] });
+        });
+      },
+    });
+
+    const response = await request(app).get('/__test__/items/%E0%A4%A');
+    expect(response.status).toBe(400);
+    const parsed = apiErrorResponseSchema.safeParse(response.body);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) {
+      return;
+    }
+    expect(parsed.data.error.code).toBe('INVALID_REQUEST_URI');
+  });
+
+  it('returns 400 BAD_REQUEST on corrupt gzip request body without logging 500', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const app = createApp({ environment: 'production' });
+      const response = await request(app)
+        .post('/api/v1/health')
+        .set('content-type', 'application/json')
+        .set('content-encoding', 'gzip')
+        .send(Buffer.from('not-valid-gzip'));
+
+      expect(response.status).toBe(400);
+      expect(errorSpy).not.toHaveBeenCalled();
+      const parsed = apiErrorResponseSchema.safeParse(response.body);
+      expect(parsed.success).toBe(true);
+      if (!parsed.success) {
+        return;
+      }
+      expect(parsed.data.error.code).toBe('BAD_REQUEST');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('does not log unhandled error and destroys socket when request body is aborted', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const res = {
+        headersSent: false,
+        destroyed: false,
+        writableEnded: false,
+        locals: {} as Record<string, unknown>,
+        getHeader: () => undefined,
+        setHeader: vi.fn(),
+        destroy: vi.fn(),
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn(),
+      };
+      const { createErrorHandler } = await import('../src/middleware/error-handler.js');
+      const handler = createErrorHandler('production');
+      handler(
+        Object.assign(new Error('request aborted'), { type: 'request.aborted', status: 400 }),
+        { destroyed: true, aborted: true } as never,
+        res as never,
+        vi.fn(),
+      );
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(res.destroy).toHaveBeenCalledOnce();
+      expect(res.status).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('responds 400 BAD_REQUEST instead of hanging when request.aborted fires on an open request', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const app = createApp({
+        environment: 'production',
+        registerExtraRoutes: (instance) => {
+          instance.get('/__test__/fake-abort', () => {
+            throw Object.assign(new Error('request aborted'), {
+              type: 'request.aborted',
+              status: 400,
+              expose: true,
+            });
+          });
+        },
+      });
+
+      const response = await request(app).get('/__test__/fake-abort');
+      expect(response.status).toBe(400);
+      expect(errorSpy).not.toHaveBeenCalled();
+      const parsed = apiErrorResponseSchema.safeParse(response.body);
+      expect(parsed.success).toBe(true);
+      if (!parsed.success) {
+        return;
+      }
+      expect(parsed.data.error.code).toBe('BAD_REQUEST');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('validates AppError statusCode bounds', () => {
+    expect(() => new AppError(200, 'BAD_STATUS', 'Not an error')).toThrow(RangeError);
+    expect(() => new AppError(999, 'BAD_STATUS', 'Out of range')).toThrow(RangeError);
+    expect(() => new AppError(Number.NaN, 'BAD_STATUS', 'NaN status')).toThrow(RangeError);
+  });
+
+  it('persists fallback request ID in res.locals across repeated lookups', () => {
+    const locals: Record<string, unknown> = {};
+    const first = getRequestId(locals);
+    const second = getRequestId(locals);
+    expect(first).toMatch(/^req_/);
+    expect(second).toBe(first);
+  });
+
+  it('handles unexpected errors without leaking stack traces or control chars in production', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const app = createApp({
@@ -133,7 +253,7 @@ describe('API health and middleware', () => {
         registerExtraRoutes: (instance) => {
           instance.get('/__test__/boom', async () => {
             await Promise.resolve();
-            throw new Error('sensitive internal detail');
+            throw new Error('sensitive\r\n\u009b[31mFAKE\u0085\u2028LINE');
           });
         },
       });
@@ -141,9 +261,15 @@ describe('API health and middleware', () => {
       const response = await request(app).get('/__test__/boom');
       expect(response.status).toBe(500);
       const rawBody = JSON.stringify(response.body);
-      expect(rawBody).not.toContain('sensitive internal detail');
+      expect(rawBody).not.toContain('sensitive');
       expect(rawBody).not.toContain('stack');
       expect(errorSpy).toHaveBeenCalledOnce();
+      const logged = String(errorSpy.mock.calls[0]?.[0] ?? '');
+      expect(logged).not.toContain('\r');
+      expect(logged).not.toContain('\n');
+      expect(logged).not.toContain('\u009b');
+      expect(logged).not.toContain('\u0085');
+      expect(logged).not.toContain('\u2028');
 
       const parsed = apiErrorResponseSchema.safeParse(response.body);
       expect(parsed.success).toBe(true);

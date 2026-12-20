@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const [, , pkgName, ...rest] = process.argv;
 
@@ -10,7 +10,24 @@ if (!pkgName) {
 }
 
 const [packageId, binName, ...extraSegments] = pkgName.split(':');
-if (!packageId || extraSegments.length > 0 || (binName !== undefined && binName.length === 0)) {
+const PACKAGE_SEGMENT_PATTERN = /^[A-Za-z0-9._-]+$/;
+const packageSegments = packageId ? packageId.split('/') : [];
+const isValidSegment = (segment) =>
+  PACKAGE_SEGMENT_PATTERN.test(segment) && segment !== '.' && segment !== '..';
+const isValidPackageId =
+  packageId &&
+  (packageId.startsWith('@')
+    ? packageSegments.length === 2 &&
+      packageSegments[0].length > 1 &&
+      isValidSegment(packageSegments[0].slice(1)) &&
+      isValidSegment(packageSegments[1])
+    : packageSegments.length === 1 && isValidSegment(packageSegments[0]));
+
+if (
+  !isValidPackageId ||
+  extraSegments.length > 0 ||
+  (binName !== undefined && binName.length === 0)
+) {
   console.error(`Invalid package specifier: ${pkgName}`);
   process.exit(1);
 }
@@ -68,8 +85,20 @@ if (typeof relativeBin !== 'string' || relativeBin.length === 0) {
 }
 
 const binPath = resolve(packageDir, relativeBin);
-if (!existsSync(binPath)) {
-  console.error(`Resolved CLI entrypoint does not exist for "${pkgName}": ${binPath}`);
+const binRelativeToPackage = relative(packageDir, binPath);
+if (
+  binRelativeToPackage.length === 0 ||
+  binRelativeToPackage === '..' ||
+  binRelativeToPackage.startsWith(`..${sep}`) ||
+  isAbsolute(binRelativeToPackage)
+) {
+  console.error(`Resolved CLI entrypoint escapes package directory for "${pkgName}": ${binPath}`);
+  process.exit(1);
+}
+if (!existsSync(binPath) || !statSync(binPath).isFile()) {
+  console.error(
+    `Resolved CLI entrypoint does not exist or is not a file for "${pkgName}": ${binPath}`,
+  );
   process.exit(1);
 }
 
@@ -81,8 +110,11 @@ function stopChild(signal = 'SIGTERM') {
   }
 }
 
+const signalHandlers = new Map();
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => stopChild(signal));
+  const handler = () => stopChild(signal);
+  signalHandlers.set(signal, handler);
+  process.on(signal, handler);
 }
 
 if (typeof process.send === 'function') {
@@ -101,6 +133,11 @@ child.on('error', (error) => {
 
 child.on('exit', (code, signal) => {
   if (signal) {
+    // Remove our own handler before re-raising so POSIX delivers the default signal disposition.
+    const handler = signalHandlers.get(signal);
+    if (handler) {
+      process.removeListener(signal, handler);
+    }
     process.kill(process.pid, signal);
     return;
   }

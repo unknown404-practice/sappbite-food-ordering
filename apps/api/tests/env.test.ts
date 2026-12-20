@@ -24,19 +24,52 @@ describe('API runtime env validation', () => {
     });
   });
 
-  it('rejects out-of-range, empty, fractional, or non-numeric ports', () => {
-    expect(() => loadEnv({ API_PORT: '0' })).toThrow('API_PORT');
-    expect(() => loadEnv({ API_PORT: '-1' })).toThrow('API_PORT');
-    expect(() => loadEnv({ API_PORT: '4001.5' })).toThrow('API_PORT');
-    expect(() => loadEnv({ API_PORT: '70000' })).toThrow('API_PORT');
-    expect(() => loadEnv({ API_PORT: 'abc' })).toThrow('API_PORT');
-    expect(() => loadEnv({ API_PORT: '' })).toThrow('API_PORT');
-    expect(() => loadEnv({ API_PORT: '   ' })).toThrow('API_PORT');
+  it.each([
+    '0',
+    '-1',
+    '4001.5',
+    '4001.0',
+    '04001',
+    '0x10',
+    '0o10',
+    '0b10',
+    '1e3',
+    '+4001',
+    '70000',
+    'abc',
+    '',
+    '   ',
+  ])('rejects invalid API_PORT value: %s', (port) => {
+    expect(() => loadEnv({ API_PORT: port })).toThrow('API_PORT');
   });
 
-  it('rejects blank API_HOST values', () => {
-    expect(() => loadEnv({ API_HOST: '' })).toThrow('API_HOST');
-    expect(() => loadEnv({ API_HOST: '   ' })).toThrow('API_HOST');
+  it('trims valid base-10 API_PORT and accepts IPv6 hosts', () => {
+    expect(loadEnv({ API_PORT: ' 4001 ', API_HOST: '::1' })).toEqual({
+      NODE_ENV: 'development',
+      API_HOST: '::1',
+      API_PORT: 4001,
+    });
+  });
+
+  it.each([
+    '',
+    '   ',
+    '127.0.0.1 extra',
+    'http://127.0.0.1',
+    'http:127.0.0.1',
+    '[::1]',
+    '127.0.0.1:4001',
+    '127.0.0.1/path',
+    'localhost?x=1',
+    'localhost#frag',
+    '999.999.999.999',
+  ])('rejects invalid API_HOST value: %s', (host) => {
+    expect(() => loadEnv({ API_HOST: host })).toThrow('API_HOST');
+  });
+
+  it('accepts valid DNS hostnames for API_HOST', () => {
+    expect(loadEnv({ API_HOST: 'localhost' }).API_HOST).toBe('localhost');
+    expect(loadEnv({ API_HOST: 'api.internal' }).API_HOST).toBe('api.internal');
   });
 
   it('rejects unsupported NODE_ENV values', () => {
