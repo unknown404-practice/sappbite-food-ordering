@@ -1,5 +1,6 @@
 import {
   apiErrorResponseSchema,
+  authSessionResponseSchema,
   type ApiSuccessResponse,
   type AuthSessionData,
 } from '@sappbite/contracts';
@@ -31,24 +32,12 @@ export function getAccessToken(): string | null {
 
 export function setAccessToken(token: string | null): void {
   authEpoch += 1;
+  refreshInFlight = null;
   inMemoryAccessToken = token;
 }
 
 function isValidAuthSessionPayload(raw: unknown): raw is ApiSuccessResponse<AuthSessionData> {
-  if (typeof raw !== 'object' || raw === null) {
-    return false;
-  }
-  const record = raw as { success?: unknown; data?: unknown };
-  if (record.success !== true || typeof record.data !== 'object' || record.data === null) {
-    return false;
-  }
-  const data = record.data as { accessToken?: unknown; user?: unknown };
-  return (
-    typeof data.accessToken === 'string' &&
-    data.accessToken.length > 0 &&
-    typeof data.user === 'object' &&
-    data.user !== null
-  );
+  return authSessionResponseSchema.safeParse(raw).success;
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiClientError> {
@@ -79,7 +68,8 @@ export async function refreshAccessSession(): Promise<AuthSessionData | null> {
   }
 
   const startEpoch = authEpoch;
-  refreshInFlight = (async () => {
+  let currentRefresh: Promise<AuthSessionData | null> | null = null;
+  currentRefresh = (async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
@@ -116,11 +106,14 @@ export async function refreshAccessSession(): Promise<AuthSessionData | null> {
       }
       return null;
     } finally {
-      refreshInFlight = null;
+      if (refreshInFlight === currentRefresh) {
+        refreshInFlight = null;
+      }
     }
   })();
 
-  return refreshInFlight;
+  refreshInFlight = currentRefresh;
+  return currentRefresh;
 }
 
 export interface ApiRequestOptions {

@@ -6,7 +6,7 @@ import {
   type RegisterRequest,
   type UserDto,
 } from '@sappbite/contracts';
-import type { Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { AppError } from '../../middleware/error-handler.js';
 import { SessionModel, UserModel } from '../../models/index.js';
 import type { UserDocument } from '../../models/user.model.js';
@@ -245,6 +245,9 @@ export async function logoutUserSession(
 }
 
 export async function getCurrentUserProfile(userId: string): Promise<UserDto> {
+  if (!Types.ObjectId.isValid(userId)) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
+  }
   const user = await UserModel.findById(userId).lean();
   if (!user || !user.isActive) {
     throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');

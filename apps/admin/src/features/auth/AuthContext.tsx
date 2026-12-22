@@ -64,12 +64,17 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (input: LoginRequest): Promise<UserDto> => {
+      const startEpoch = sessionEpochRef.current;
       const data = await apiRequest<AuthSessionData>('/auth/login', {
         method: 'POST',
         body: input,
         auth: false,
         retryOnUnauthorized: false,
       });
+
+      if (sessionEpochRef.current !== startEpoch) {
+        return data.user;
+      }
 
       sessionEpochRef.current += 1;
 

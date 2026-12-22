@@ -2,7 +2,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/App';
-import { apiRequest, getAccessToken, setAccessToken } from '../src/lib/api-client';
+import { AuthProvider } from '../src/features/auth/AuthContext';
+import { useAuth } from '../src/features/auth/auth-context';
+import {
+  apiRequest,
+  getAccessToken,
+  refreshAccessSession,
+  setAccessToken,
+} from '../src/lib/api-client';
 import { DEFAULT_API_BASE_URL, resolveApiBaseUrl } from '../src/lib/env';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -333,5 +340,175 @@ describe('Storefront shell', () => {
       expect(screen.getByText('Race Winner')).toBeInTheDocument();
     });
     expect(getAccessToken()).toBe('login-jwt-winner');
+  });
+
+  it('starts a new refresh instead of reusing a stale-epoch in-flight refresh after setAccessToken', async () => {
+    let resolveStale!: (value: Response) => void;
+    const stalePromise = new Promise<Response>((resolve) => {
+      resolveStale = resolve;
+    });
+
+    let refreshCount = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        refreshCount += 1;
+        if (refreshCount === 1) {
+          return stalePromise;
+        }
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: {
+                id: '65a000000000000000000003',
+                name: 'Fresh User',
+                email: 'fresh@example.com',
+                role: 'customer',
+                isActive: true,
+                createdAt: '2026-12-22T00:00:00.000Z',
+                updatedAt: '2026-12-22T00:00:00.000Z',
+              },
+              accessToken: 'fresh-after-epoch-change',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_fresh' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const firstRefresh = refreshAccessSession();
+    setAccessToken('login-token');
+    const secondRefresh = refreshAccessSession();
+
+    resolveStale(
+      jsonResponse(401, {
+        success: false,
+        error: { code: 'INVALID_REFRESH_TOKEN', message: 'Stale.' },
+        meta: { requestId: 'req_stale' },
+      }),
+    );
+
+    const [firstResult, secondResult] = await Promise.all([firstRefresh, secondRefresh]);
+    expect(firstResult).toBeNull();
+    expect(secondResult?.accessToken).toBe('fresh-after-epoch-change');
+    expect(getAccessToken()).toBe('fresh-after-epoch-change');
+    expect(refreshCount).toBe(2);
+  });
+
+  it('rejects malformed /auth/refresh user payloads via contract schema', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        jsonResponse(200, {
+          success: true,
+          data: {
+            user: {},
+            accessToken: 'bad-payload-token',
+            expiresInSeconds: 900,
+          },
+          meta: { requestId: 'req_bad' },
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const session = await refreshAccessSession();
+    expect(session).toBeNull();
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('does not let an in-flight login resurrect a session after logout', async () => {
+    let resolveLogin!: (value: Response) => void;
+    const loginPromise = new Promise<Response>((resolve) => {
+      resolveLogin = resolve;
+    });
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+            meta: { requestId: 'req_init' },
+          }),
+        );
+      }
+      if (url.endsWith('/auth/login')) {
+        return loginPromise;
+      }
+      if (url.endsWith('/auth/logout')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { loggedOut: true },
+            meta: { requestId: 'req_logout' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    function RaceHarness() {
+      const { status, login, logout } = useAuth();
+      return (
+        <div>
+          <span data-testid="auth-status">{status}</span>
+          <button
+            type="button"
+            onClick={() => void login({ email: 'race@example.com', password: 'Password123' })}
+          >
+            Trigger login
+          </button>
+          <button type="button" onClick={() => void logout()}>
+            Trigger logout
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <RaceHarness />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('unauthenticated');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger login' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger logout' }));
+
+    resolveLogin(
+      jsonResponse(200, {
+        success: true,
+        data: {
+          user: {
+            id: '65a000000000000000000004',
+            name: 'Cancelled Login',
+            email: 'race@example.com',
+            role: 'customer',
+            isActive: true,
+            createdAt: '2026-12-22T00:00:00.000Z',
+            updatedAt: '2026-12-22T00:00:00.000Z',
+          },
+          accessToken: 'should-not-stick',
+          expiresInSeconds: 900,
+        },
+        meta: { requestId: 'req_login' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('unauthenticated');
+    });
+    expect(getAccessToken()).toBeNull();
   });
 });

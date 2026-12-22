@@ -260,4 +260,32 @@ describe('Admin shell & auth', () => {
       expect(screen.getByRole('heading', { name: /operations dashboard/i })).toBeInTheDocument();
     });
   });
+
+  it('treats malformed /auth/refresh payloads as unauthenticated instead of forbidden', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        jsonResponse(200, {
+          success: true,
+          data: {
+            user: {},
+            accessToken: 'malformed-token',
+            expiresInSeconds: 900,
+          },
+          meta: { requestId: 'req_bad' },
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /admin sign in/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('heading', { name: /administrator access required/i })).toBeNull();
+  });
 });

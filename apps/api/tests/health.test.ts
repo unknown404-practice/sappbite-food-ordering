@@ -6,6 +6,15 @@ import { createLogger } from '../src/infrastructure/logger.js';
 import { AppError } from '../src/middleware/error-handler.js';
 import { getRequestId } from '../src/middleware/request-id.js';
 
+const PROD_TEST_AUTH = {
+  accessSecret: 'health-test-access-secret-minimum-32-chars',
+  issuer: 'sappbite-api',
+  audience: 'sappbite-clients',
+  accessTtlSeconds: 900,
+  refreshSecret: 'health-test-refresh-secret-minimum-32-chars',
+  refreshTtlDays: 7,
+};
+
 describe('API health and middleware', () => {
   it('GET /api/v1/health returns a valid health envelope without x-powered-by', async () => {
     const app = createApp({ environment: 'test' });
@@ -132,6 +141,7 @@ describe('API health and middleware', () => {
     const app = createApp({
       environment: 'production',
       logger: createLogger('silent'),
+      auth: PROD_TEST_AUTH,
       registerExtraRoutes: (instance) => {
         instance.get('/__test__/items/:id', (req, res) => {
           res.json({ id: req.params['id'] });
@@ -152,7 +162,11 @@ describe('API health and middleware', () => {
   it('returns 400 BAD_REQUEST on corrupt gzip request body without logging 500', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      const app = createApp({ environment: 'production', logger: createLogger('silent') });
+      const app = createApp({
+        environment: 'production',
+        logger: createLogger('silent'),
+        auth: PROD_TEST_AUTH,
+      });
       const response = await request(app)
         .post('/api/v1/health')
         .set('content-type', 'application/json')
@@ -209,6 +223,7 @@ describe('API health and middleware', () => {
       const app = createApp({
         environment: 'production',
         logger: createLogger('silent'),
+        auth: PROD_TEST_AUTH,
         registerExtraRoutes: (instance) => {
           instance.get('/__test__/fake-abort', () => {
             throw Object.assign(new Error('request aborted'), {
@@ -254,6 +269,7 @@ describe('API health and middleware', () => {
       const app = createApp({
         environment: 'production',
         logger: createLogger('silent'),
+        auth: PROD_TEST_AUTH,
         registerExtraRoutes: (instance) => {
           instance.get('/__test__/boom', async () => {
             await Promise.resolve();
@@ -284,6 +300,11 @@ describe('API health and middleware', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('requires explicit auth config in non-test environments even under Vitest', () => {
+    expect(() => createApp({ environment: 'production' })).toThrow('AuthTokenConfig is required');
+    expect(() => createApp({ environment: 'development' })).toThrow('AuthTokenConfig is required');
   });
 
   it('sets Helmet security headers, enforces CORS allowlist, and returns 503 on /ready when disconnected', async () => {
