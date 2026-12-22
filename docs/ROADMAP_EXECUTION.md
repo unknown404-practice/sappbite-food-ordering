@@ -103,13 +103,22 @@ Date: `2026-12-22` (branch: `feat/day-02-backend-mongo`)
 
 ## Day 3 — Secure authentication, sessions, and role-based authorization
 
-| Task ID    | Description                                                                            | Status    | Evidence / Notes |
-| ---------- | -------------------------------------------------------------------------------------- | --------- | ---------------- |
-| `TASK-3.1` | Password (Argon2id) and normalized email handling                                      | `PENDING` |                  |
-| `TASK-3.2` | Token/session architecture (short-lived access JWT + rotating HttpOnly refresh cookie) | `PENDING` |                  |
-| `TASK-3.3` | Auth API endpoints (`/register`, `/login`, `/refresh`, `/logout`, `/me`)               | `PENDING` |                  |
-| `TASK-3.4` | Authorization middleware (`requireAuth`, RBAC, ownership/IDOR checks)                  | `PENDING` |                  |
-| `TASK-3.5` | Connect storefront and admin frontends to authentication                               | `PENDING` |                  |
+| Task ID    | Description                                                                            | Status     | Evidence / Notes                                                                                                                            |
+| ---------- | -------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TASK-3.1` | Password (Argon2id) and normalized email handling                                      | `COMPLETE` | Node 24 native `argon2id` (`m=19456, t=2, p=1`, PHC format), `normalizeEmail`, `emailNormalized` unique index + `409 EMAIL_ALREADY_EXISTS`  |
+| `TASK-3.2` | Token/session architecture (short-lived access JWT + rotating HttpOnly refresh cookie) | `COMPLETE` | 15m HS256 access JWT in memory; `HttpOnly`/`SameSite=Lax` refresh cookie (`sappbite_refresh`) with HMAC-SHA256 hash & reuse detection       |
+| `TASK-3.3` | Auth API endpoints (`/register`, `/login`, `/refresh`, `/logout`, `/me`)               | `COMPLETE` | Zod `.strict()` contracts, per-route rate limiting (`429` + `Retry-After`), coherent CORS/cookie settings for storefront & admin            |
+| `TASK-3.4` | Authorization middleware (`requireAuth`, RBAC, ownership/IDOR checks)                  | `COMPLETE` | `createRequireAuth`, `requireRole`, `assertResourceOwnership`, guarded `npm run seed:admin` CLI (refuses role escalation)                   |
+| `TASK-3.5` | Connect storefront and admin frontends to authentication                               | `COMPLETE` | In-memory `api-client.ts` with single-flight silent refresh, `AuthProvider` / `AdminAuthProvider`, `RequireAuth` / `RequireAdmin`, UI tests |
+
+### Day 3 Verification Evidence
+
+Date: `2026-12-22` (branch: `feat/day-03-auth`)
+
+- **`format:check`, `lint`, `typecheck`, `test`, `build`:** All passed cleanly with zero ESLint errors/warnings.
+- **Auth unit & integration tests (`mongodb-memory-server` 8.0.4 + Supertest):** Verified Argon2id PHC hashing/verification, HS256 JWT claim/expiry/algorithm checks, customer registration, duplicate email `409`, role-injection rejection, generic `401` login failures, refresh cookie rotation & reuse-detection revocation, logout, `GET /api/v1/auth/me`, RBAC (`401`/`403`), IDOR/BOLA (`403` cross-customer), `seed:admin` escalation guard, and `429` rate limiting.
+- **Frontend component tests (`@sappbite/storefront` & `@sappbite/admin`):** Verified route guards after session resolution, session restoration on reload, logout, client/server validation errors, admin rejection of customer accounts, and zero `localStorage`/`sessionStorage` token persistence.
+- **Architecture deliverable:** Added [auth-sequence.md](architecture/auth-sequence.md) and ADRs (`ADR-010`, `ADR-011`) in `docs/DECISIONS.md`.
 
 ## Day 4 — Food catalog management, uploads, and admin workspace
 

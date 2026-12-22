@@ -1,0 +1,400 @@
+import {
+  apiErrorResponseSchema,
+  authMeResponseSchema,
+  authSessionResponseSchema,
+  logoutResponseSchema,
+} from '@sappbite/contracts';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { connectDatabase, disconnectDatabase } from '../src/infrastructure/database.js';
+import {
+  assertResourceOwnership,
+  createRequireAuth,
+  getAuthContext,
+  requireRole,
+} from '../src/middleware/auth.js';
+import { getRequestId } from '../src/middleware/request-id.js';
+import { SessionModel, UserModel } from '../src/models/index.js';
+import { seedAdminUser } from '../src/seed/seed-admin.js';
+
+function extractCookieValue(setCookieHeader: string[] | undefined, cookieName: string): string {
+  const match = setCookieHeader?.find((cookie) => cookie.startsWith(`${cookieName}=`));
+  if (!match) {
+    return '';
+  }
+  const firstSegment = match.split(';')[0] ?? '';
+  return firstSegment.slice(cookieName.length + 1);
+}
+
+describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
+  let mongoServer: MongoMemoryServer;
+
+  const app = createApp({
+    environment: 'test',
+    authRateLimitMax: {
+      register: 50,
+      login: 50,
+      refresh: 50,
+    },
+    registerExtraRoutes(expressApp, authConfig) {
+      const requireAuth = createRequireAuth(authConfig);
+
+      expressApp.get('/api/v1/test/admin-only', requireAuth, requireRole('admin'), (req, res) => {
+        const auth = getAuthContext(req);
+        res.status(200).json({
+          success: true,
+          data: { role: auth.role },
+          meta: { requestId: getRequestId(res.locals) },
+        });
+      });
+
+      expressApp.get(
+        '/api/v1/test/orders/:ownerId',
+        requireAuth,
+        requireRole('customer', 'admin'),
+        (req, res) => {
+          const auth = getAuthContext(req);
+          const ownerIdParam = req.params['ownerId'];
+          const ownerId = typeof ownerIdParam === 'string' ? ownerIdParam : '';
+          assertResourceOwnership(auth, ownerId, { allowAdmin: true });
+          res.status(200).json({
+            success: true,
+            data: { ownerId },
+            meta: { requestId: getRequestId(res.locals) },
+          });
+        },
+      );
+    },
+  });
+
+  beforeAll(async () => {
+    mongoServer = await MongoMemoryServer.create({
+      binary: { version: '8.0.4' },
+    });
+    await connectDatabase(mongoServer.getUri());
+    await UserModel.createIndexes();
+    await SessionModel.createIndexes();
+  }, 180_000);
+
+  afterAll(async () => {
+    await disconnectDatabase();
+    if (mongoServer) {
+      await mongoServer.stop();
+    }
+  });
+
+  beforeEach(async () => {
+    await SessionModel.deleteMany({});
+    await UserModel.deleteMany({});
+  });
+
+  it('registers a customer, accesses /me, rotates refresh cookie, and logs out', async () => {
+    const registerRes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Alice Customer',
+      email: '  Alice.Test@Example.COM ',
+      password: 'Password123',
+      phone: '+919876543210',
+    });
+
+    expect(registerRes.status).toBe(201);
+    const parsedRegister = authSessionResponseSchema.safeParse(registerRes.body);
+    expect(parsedRegister.success).toBe(true);
+    if (!parsedRegister.success) return;
+
+    expect(parsedRegister.data.data.user.email).toBe('alice.test@example.com');
+    expect(parsedRegister.data.data.user.role).toBe('customer');
+    expect(Reflect.get(parsedRegister.data.data.user, 'passwordHash')).toBeUndefined();
+
+    const setCookies = registerRes.headers['set-cookie'] as unknown as string[] | undefined;
+    const refreshCookie1 = extractCookieValue(setCookies, 'sappbite_refresh');
+    expect(refreshCookie1.length).toBeGreaterThan(20);
+    expect(setCookies?.some((c) => c.includes('HttpOnly'))).toBe(true);
+
+    // Access /auth/me with Bearer token
+    const meRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${parsedRegister.data.data.accessToken}`);
+    expect(meRes.status).toBe(200);
+    const parsedMe = authMeResponseSchema.safeParse(meRes.body);
+    expect(parsedMe.success).toBe(true);
+
+    // Refresh session -> rotates refresh token
+    const refreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${refreshCookie1}`]);
+    expect(refreshRes.status).toBe(200);
+    const refreshCookies = refreshRes.headers['set-cookie'] as unknown as string[] | undefined;
+    const refreshCookie2 = extractCookieValue(refreshCookies, 'sappbite_refresh');
+    expect(refreshCookie2.length).toBeGreaterThan(20);
+    expect(refreshCookie2).not.toBe(refreshCookie1);
+
+    // Logout -> revokes session and clears cookie
+    const logoutRes = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Cookie', [`sappbite_refresh=${refreshCookie2}`]);
+    expect(logoutRes.status).toBe(200);
+    expect(logoutResponseSchema.safeParse(logoutRes.body).success).toBe(true);
+
+    // Refresh after logout fails
+    const afterLogoutRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${refreshCookie2}`]);
+    expect(afterLogoutRes.status).toBe(401);
+  });
+
+  it('rejects duplicate email registration, role injection, and invalid credentials', async () => {
+    await request(app).post('/api/v1/auth/register').send({
+      name: 'Alice',
+      email: 'alice@example.com',
+      password: 'Password123',
+    });
+
+    const dupRes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Alice Two',
+      email: 'ALICE@example.com',
+      password: 'Password123',
+    });
+    expect(dupRes.status).toBe(409);
+    const parsedDup = apiErrorResponseSchema.safeParse(dupRes.body);
+    expect(parsedDup.success).toBe(true);
+    if (parsedDup.success) {
+      expect(parsedDup.data.error.code).toBe('EMAIL_ALREADY_EXISTS');
+    }
+
+    // Role injection rejected
+    const roleInjectRes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Mallory',
+      email: 'mallory@example.com',
+      password: 'Password123',
+      role: 'admin',
+    });
+    expect(roleInjectRes.status).toBe(400);
+
+    // Wrong password & unknown email return identical generic 401
+    const wrongPassRes = await request(app).post('/api/v1/auth/login').send({
+      email: 'alice@example.com',
+      password: 'WrongPassword123',
+    });
+    const unknownEmailRes = await request(app).post('/api/v1/auth/login').send({
+      email: 'nobody@example.com',
+      password: 'WrongPassword123',
+    });
+    expect(wrongPassRes.status).toBe(401);
+    expect(unknownEmailRes.status).toBe(401);
+    const wrongPassBody = apiErrorResponseSchema.parse(wrongPassRes.body);
+    const unknownEmailBody = apiErrorResponseSchema.parse(unknownEmailRes.body);
+    expect(wrongPassBody.error.message).toBe(unknownEmailBody.error.message);
+  });
+
+  it('detects refresh token reuse and revokes all user sessions', async () => {
+    const registerRes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Reuse Target',
+      email: 'reuse@example.com',
+      password: 'Password123',
+    });
+    const cookie1 = extractCookieValue(
+      registerRes.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+
+    const rotateRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie1}`]);
+    expect(rotateRes.status).toBe(200);
+    const cookie2 = extractCookieValue(
+      rotateRes.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+
+    // Replay old cookie1 -> triggers reuse detection
+    const replayRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie1}`]);
+    expect(replayRes.status).toBe(401);
+    expect(apiErrorResponseSchema.parse(replayRes.body).error.code).toBe('SESSION_REVOKED');
+
+    // Legitimate cookie2 is now also revoked
+    const victimRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie2}`]);
+    expect(victimRes.status).toBe(401);
+  });
+
+  it('enforces RBAC, resource ownership (IDOR/BOLA), and guarded admin bootstrap', async () => {
+    const custARes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Customer A',
+      email: 'cust-a@example.com',
+      password: 'Password123',
+    });
+    const custBRes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Customer B',
+      email: 'cust-b@example.com',
+      password: 'Password123',
+    });
+
+    const custASession = authSessionResponseSchema.parse(custARes.body).data;
+    const custBSession = authSessionResponseSchema.parse(custBRes.body).data;
+    const custAToken = custASession.accessToken;
+    const custAId = custASession.user.id;
+    const custBId = custBSession.user.id;
+
+    // Unauthenticated -> 401
+    expect((await request(app).get('/api/v1/auth/me')).status).toBe(401);
+    expect((await request(app).get('/api/v1/test/admin-only')).status).toBe(401);
+
+    // Customer -> admin route -> 403
+    const custToAdmin = await request(app)
+      .get('/api/v1/test/admin-only')
+      .set('Authorization', `Bearer ${custAToken}`);
+    expect(custToAdmin.status).toBe(403);
+
+    // IDOR: Customer A cannot access Customer B's resource -> 403
+    const idorRes = await request(app)
+      .get(`/api/v1/test/orders/${custBId}`)
+      .set('Authorization', `Bearer ${custAToken}`);
+    expect(idorRes.status).toBe(403);
+
+    // Customer A can access own resource -> 200
+    const ownRes = await request(app)
+      .get(`/api/v1/test/orders/${custAId}`)
+      .set('Authorization', `Bearer ${custAToken}`);
+    expect(ownRes.status).toBe(200);
+
+    // Guarded admin seed
+    const seed1 = await seedAdminUser({
+      email: 'admin@sappbite.local',
+      password: 'AdminPassword123',
+    });
+    expect(seed1.created).toBe(true);
+    const seed2 = await seedAdminUser({
+      email: 'admin@sappbite.local',
+      password: 'AdminPassword123',
+    });
+    expect(seed2.created).toBe(false);
+
+    // Refuses to escalate existing customer
+    await expect(
+      seedAdminUser({ email: 'cust-a@example.com', password: 'AdminPassword123' }),
+    ).rejects.toThrow('refusing to escalate');
+
+    // Admin login -> accesses admin route -> 200
+    const adminLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'admin@sappbite.local',
+      password: 'AdminPassword123',
+    });
+    expect(adminLogin.status).toBe(200);
+    const adminSession = authSessionResponseSchema.parse(adminLogin.body).data;
+    expect(adminSession.user.role).toBe('admin');
+
+    const adminToAdmin = await request(app)
+      .get('/api/v1/test/admin-only')
+      .set('Authorization', `Bearer ${adminSession.accessToken}`);
+    expect(adminToAdmin.status).toBe(200);
+
+    // Admin can access customer resource when allowAdmin: true
+    const adminToOrder = await request(app)
+      .get(`/api/v1/test/orders/${custAId}`)
+      .set('Authorization', `Bearer ${adminSession.accessToken}`);
+    expect(adminToOrder.status).toBe(200);
+  });
+
+  it('rejects deactivated users, expired sessions, malformed Bearer headers, and invalid seed inputs', async () => {
+    const regRes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Deactivate Me',
+      email: 'deactivate@example.com',
+      password: 'Password123',
+    });
+    expect(regRes.status).toBe(201);
+    const session = authSessionResponseSchema.parse(regRes.body).data;
+    const cookie = extractCookieValue(
+      regRes.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+
+    // Malformed Authorization headers -> 401
+    expect(
+      (await request(app).get('/api/v1/auth/me').set('Authorization', 'Basic abc')).status,
+    ).toBe(401);
+    expect((await request(app).get('/api/v1/auth/me').set('Authorization', 'Bearer')).status).toBe(
+      401,
+    );
+    expect(
+      (await request(app).get('/api/v1/auth/me').set('Authorization', 'Bearer a b')).status,
+    ).toBe(401);
+
+    // Deactivate user -> login, /me, and /refresh all fail with 401
+    await UserModel.updateOne({ _id: session.user.id }, { $set: { isActive: false } });
+
+    const deactivatedLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'deactivate@example.com',
+      password: 'Password123',
+    });
+    expect(deactivatedLogin.status).toBe(401);
+
+    const deactivatedMe = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${session.accessToken}`);
+    expect(deactivatedMe.status).toBe(401);
+
+    const deactivatedRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie}`]);
+    expect(deactivatedRefresh.status).toBe(401);
+
+    // Expired refresh session -> 401 SESSION_EXPIRED
+    const reg2 = await request(app).post('/api/v1/auth/register').send({
+      name: 'Expired Session',
+      email: 'expired@example.com',
+      password: 'Password123',
+    });
+    const reg2Data = authSessionResponseSchema.parse(reg2.body).data;
+    const cookie2 = extractCookieValue(
+      reg2.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+    await SessionModel.updateMany(
+      { userId: reg2Data.user.id },
+      { $set: { expiresAt: new Date(Date.now() - 60_000) } },
+    );
+
+    const expiredRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie2}`]);
+    expect(expiredRefresh.status).toBe(401);
+    expect(apiErrorResponseSchema.parse(expiredRefresh.body).error.code).toBe('SESSION_EXPIRED');
+
+    // Guarded admin seed rejects invalid email and weak password
+    await expect(
+      seedAdminUser({ email: 'not-an-email', password: 'AdminPassword123' }),
+    ).rejects.toThrow('SEED_ADMIN_EMAIL is invalid');
+    await expect(
+      seedAdminUser({ email: 'valid-admin@sappbite.local', password: 'weak' }),
+    ).rejects.toThrow('SEED_ADMIN_PASSWORD does not meet password policy');
+  });
+
+  it('rate-limits auth endpoints with 429 and Retry-After header', async () => {
+    const limitedApp = createApp({
+      environment: 'test',
+      authRateLimitMax: { login: 2 },
+    });
+
+    await request(limitedApp).post('/api/v1/auth/login').send({
+      email: 'nobody@example.com',
+      password: 'Password123',
+    });
+    await request(limitedApp).post('/api/v1/auth/login').send({
+      email: 'nobody@example.com',
+      password: 'Password123',
+    });
+    const third = await request(limitedApp).post('/api/v1/auth/login').send({
+      email: 'nobody@example.com',
+      password: 'Password123',
+    });
+
+    expect(third.status).toBe(429);
+    expect(third.headers['retry-after']).toBeDefined();
+    expect(apiErrorResponseSchema.parse(third.body).error.code).toBe('RATE_LIMIT_EXCEEDED');
+  });
+});

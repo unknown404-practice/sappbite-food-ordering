@@ -3,6 +3,8 @@ import { loadEnv } from '../src/config/env.js';
 
 const BASE_VALID_ENV = {
   MONGODB_URI: 'mongodb://127.0.0.1:27017/sappbite_test',
+  JWT_ACCESS_SECRET: 'test-jwt-access-secret-minimum-32-characters',
+  REFRESH_TOKEN_SECRET: 'test-refresh-token-secret-minimum-32-chars',
 };
 
 describe('API runtime env validation', () => {
@@ -12,6 +14,14 @@ describe('API runtime env validation', () => {
       API_HOST: '127.0.0.1',
       API_PORT: 4001,
       MONGODB_URI: 'mongodb://127.0.0.1:27017/sappbite_test',
+      JWT_ACCESS_SECRET: 'test-jwt-access-secret-minimum-32-characters',
+      JWT_ISSUER: 'sappbite-api',
+      JWT_AUDIENCE: 'sappbite-clients',
+      JWT_ACCESS_TTL_SECONDS: 900,
+      REFRESH_TOKEN_SECRET: 'test-refresh-token-secret-minimum-32-chars',
+      REFRESH_TOKEN_TTL_DAYS: 7,
+      SEED_ADMIN_EMAIL: undefined,
+      SEED_ADMIN_PASSWORD: undefined,
       STOREFRONT_ORIGIN: 'http://localhost:5174',
       ADMIN_ORIGIN: 'http://localhost:5175',
       PAYMENT_SIMULATOR_ENABLED: true,
@@ -28,6 +38,12 @@ describe('API runtime env validation', () => {
         API_HOST: '0.0.0.0',
         API_PORT: '8080',
         MONGODB_URI: 'mongodb+srv://cluster.example.net/sappbite_prod',
+        JWT_ACCESS_SECRET: 'prod-jwt-access-secret-minimum-32-characters',
+        JWT_ISSUER: 'sappbite-prod-api',
+        JWT_AUDIENCE: 'sappbite-prod-clients',
+        JWT_ACCESS_TTL_SECONDS: '600',
+        REFRESH_TOKEN_SECRET: 'prod-refresh-token-secret-minimum-32-chars',
+        REFRESH_TOKEN_TTL_DAYS: '14',
         STOREFRONT_ORIGIN: 'https://sappbite.example.com',
         ADMIN_ORIGIN: 'https://admin.sappbite.example.com',
         PAYMENT_SIMULATOR_ENABLED: 'true',
@@ -40,6 +56,14 @@ describe('API runtime env validation', () => {
       API_HOST: '0.0.0.0',
       API_PORT: 8080,
       MONGODB_URI: 'mongodb+srv://cluster.example.net/sappbite_prod',
+      JWT_ACCESS_SECRET: 'prod-jwt-access-secret-minimum-32-characters',
+      JWT_ISSUER: 'sappbite-prod-api',
+      JWT_AUDIENCE: 'sappbite-prod-clients',
+      JWT_ACCESS_TTL_SECONDS: 600,
+      REFRESH_TOKEN_SECRET: 'prod-refresh-token-secret-minimum-32-chars',
+      REFRESH_TOKEN_TTL_DAYS: 14,
+      SEED_ADMIN_EMAIL: undefined,
+      SEED_ADMIN_PASSWORD: undefined,
       STOREFRONT_ORIGIN: 'https://sappbite.example.com',
       ADMIN_ORIGIN: 'https://admin.sappbite.example.com',
       PAYMENT_SIMULATOR_ENABLED: true,
@@ -125,5 +149,23 @@ describe('API runtime env validation', () => {
 
   it('rejects unsupported NODE_ENV values', () => {
     expect(() => loadEnv({ ...BASE_VALID_ENV, NODE_ENV: 'staging' })).toThrow('NODE_ENV');
+  });
+
+  it('rejects missing or short JWT_ACCESS_SECRET and REFRESH_TOKEN_SECRET', () => {
+    expect(() => loadEnv({ ...BASE_VALID_ENV, JWT_ACCESS_SECRET: 'too-short' })).toThrow(
+      'JWT_ACCESS_SECRET',
+    );
+    expect(() => loadEnv({ ...BASE_VALID_ENV, REFRESH_TOKEN_SECRET: 'too-short' })).toThrow(
+      'REFRESH_TOKEN_SECRET',
+    );
+  });
+
+  it('rejects out-of-range JWT_ACCESS_TTL_SECONDS and REFRESH_TOKEN_TTL_DAYS', () => {
+    expect(() => loadEnv({ ...BASE_VALID_ENV, JWT_ACCESS_TTL_SECONDS: '30' })).toThrow(
+      'JWT_ACCESS_TTL_SECONDS',
+    );
+    expect(() => loadEnv({ ...BASE_VALID_ENV, REFRESH_TOKEN_TTL_DAYS: '31' })).toThrow(
+      'REFRESH_TOKEN_TTL_DAYS',
+    );
   });
 });

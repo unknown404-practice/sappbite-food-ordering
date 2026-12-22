@@ -197,3 +197,93 @@ export type FoodListData = z.infer<typeof foodListDataSchema>;
 
 export const foodListResponseSchema = apiSuccessSchema(foodListDataSchema);
 export const foodDetailResponseSchema = apiSuccessSchema(foodDtoSchema);
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export const normalizedEmailSchema = z
+  .string()
+  .trim()
+  .max(254, 'Email must be at most 254 characters.')
+  .pipe(z.email({ message: 'Please provide a valid email address.' }))
+  .transform((value) => value.toLowerCase());
+
+export const passwordPolicySchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters.')
+  .max(128, 'Password must be at most 128 characters.')
+  .refine((value) => /[a-z]/.test(value), 'Password must include at least one lowercase letter.')
+  .refine((value) => /[A-Z]/.test(value), 'Password must include at least one uppercase letter.')
+  .refine((value) => /\d/.test(value), 'Password must include at least one number.');
+
+export const loginPasswordSchema = z
+  .string()
+  .min(1, 'Password is required.')
+  .max(128, 'Password must be at most 128 characters.');
+
+export const registerRequestSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Name must be at least 2 characters.')
+      .max(100, 'Name must be at most 100 characters.'),
+    email: normalizedEmailSchema,
+    password: passwordPolicySchema,
+    phone: z
+      .string()
+      .trim()
+      .min(7, 'Phone number must be at least 7 characters.')
+      .max(24, 'Phone number must be at most 24 characters.')
+      .optional(),
+  })
+  .strict();
+
+export type RegisterRequest = z.infer<typeof registerRequestSchema>;
+
+export const loginRequestSchema = z
+  .object({
+    email: normalizedEmailSchema,
+    password: loginPasswordSchema,
+  })
+  .strict();
+
+export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+export const userDtoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  email: z.email(),
+  role: userRoleSchema,
+  phone: z.string().optional(),
+  isActive: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export type UserDto = z.infer<typeof userDtoSchema>;
+
+export const authSessionDataSchema = z.object({
+  user: userDtoSchema,
+  accessToken: z.string().min(1),
+  expiresInSeconds: z.number().int().positive(),
+});
+
+export type AuthSessionData = z.infer<typeof authSessionDataSchema>;
+
+export const authMeDataSchema = z.object({
+  user: userDtoSchema,
+});
+
+export type AuthMeData = z.infer<typeof authMeDataSchema>;
+
+export const logoutDataSchema = z.object({
+  loggedOut: z.literal(true),
+});
+
+export type LogoutData = z.infer<typeof logoutDataSchema>;
+
+export const authSessionResponseSchema = apiSuccessSchema(authSessionDataSchema);
+export const authMeResponseSchema = apiSuccessSchema(authMeDataSchema);
+export const logoutResponseSchema = apiSuccessSchema(logoutDataSchema);

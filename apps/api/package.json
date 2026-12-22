@@ -11,6 +11,7 @@
     "typecheck": "node ../../scripts/bin.mjs typescript:tsc -p tsconfig.json --noEmit",
     "test": "node ../../scripts/bin.mjs vitest run",
     "seed": "node ../../scripts/bin.mjs tsx src/seed/seed.ts",
+    "seed:admin": "node ../../scripts/bin.mjs tsx src/seed/seed-admin.ts",
     "seed:reset": "node ../../scripts/bin.mjs tsx src/seed/reset.ts"
   },
   "dependencies": {

@@ -71,3 +71,19 @@
 - **Context:** The target workspace path (`C:\Users\RANADEEP\Documents\Food Ordering & Management Platform\sappbite`) contains an ampersand (`&`). npm's generated Windows `.bin/*.cmd` shims fail under `cmd.exe` with `'Management' is not recognized as an internal or external command` because `%dp0%` expansion breaks at `&`.
 - **Decision:** Add a zero-dependency helper `scripts/bin.mjs` that resolves each package's JS `bin` entrypoint from `node_modules` and invokes it directly with `process.execPath` (no shell, no `.cmd` shim). Update workspace scripts to call `scripts/bin.mjs`. Have `scripts/dev.mjs` spawn `scripts/bin.mjs` directly via `process.execPath` (no `npm_execpath`) with an IPC channel (`sappbite:shutdown`, with `disconnect` handled in `scripts/bin.mjs`) and immediate process-tree termination (`taskkill /T /F` on Windows; `process.kill(-child.pid, signal)` on POSIX with `detached: !isWindows`), falling back to `child.kill(signal)` if tree termination fails.
 - **Consequences:** All workspace scripts run reliably in paths containing `&` or spaces on Windows as well as on Linux/macOS CI without changing npm config globally or moving the user's directory.
+
+## ADR-010: Node 24 Native Crypto for Argon2id, HS256 JWT, and Refresh Hashing
+
+- **Date:** 2026-12-22
+- **Status:** Accepted
+- **Context:** Node.js `v24.15.0` includes native `node:crypto` `argon2` (OpenSSL Argon2id), `createHmac`, `randomBytes`, `randomUUID`, and `timingSafeEqual`, with full `@types/node@24.19.5` definitions.
+- **Decision:** Use Node 24's built-in `node:crypto` for Argon2id password hashing (OWASP baseline `m=19456`, `t=2`, `p=1`, 16-byte random salt, PHC string format), HS256 JWT signing/verification (`iss`, `aud`, `iat`, `exp`, `sub`, `role`, `jti`), and HMAC-SHA256 refresh token hashing instead of adding external native/CJS auth packages.
+- **Consequences:** Zero native-addon compilation issues on Windows/Linux, smaller supply-chain surface, and full strict TypeScript coverage.
+
+## ADR-011: Short-Lived In-Memory Access JWT and Rotating HttpOnly Refresh Cookie
+
+- **Date:** 2026-12-22
+- **Status:** Accepted
+- **Context:** Long-lived tokens in `localStorage` are vulnerable to XSS exfiltration; unrotated refresh tokens allow silent session hijacking.
+- **Decision:** Issue short-lived (default 15m) HS256 access JWTs kept strictly in React memory on both `apps/storefront` and `apps/admin`, paired with an `HttpOnly`, `SameSite=Lax` (`Secure` in production), path-scoped (`/api/v1/auth`) opaque refresh cookie whose HMAC-SHA256 hash is stored in MongoDB `SessionModel`. Refresh rotates the session atomically and revokes all user sessions if reuse of a revoked token is detected.
+- **Consequences:** Page reloads restore sessions cleanly via `POST /api/v1/auth/refresh`, stolen refresh tokens are detected on reuse, and zero auth tokens are persisted in browser storage.
