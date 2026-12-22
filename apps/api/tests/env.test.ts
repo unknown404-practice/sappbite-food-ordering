@@ -1,27 +1,80 @@
 import { describe, expect, it } from 'vitest';
 import { loadEnv } from '../src/config/env.js';
 
+const BASE_VALID_ENV = {
+  MONGODB_URI: 'mongodb://127.0.0.1:27017/sappbite_test',
+};
+
 describe('API runtime env validation', () => {
   it('uses safe defaults when optional variables are omitted', () => {
-    expect(loadEnv({})).toEqual({
+    expect(loadEnv(BASE_VALID_ENV)).toEqual({
       NODE_ENV: 'development',
       API_HOST: '127.0.0.1',
       API_PORT: 4001,
+      MONGODB_URI: 'mongodb://127.0.0.1:27017/sappbite_test',
+      STOREFRONT_ORIGIN: 'http://localhost:5174',
+      ADMIN_ORIGIN: 'http://localhost:5175',
+      PAYMENT_SIMULATOR_ENABLED: true,
+      PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: true,
+      PAYMENT_SIMULATOR_DEFAULT_SCENARIO: 'APPROVE',
+      LOG_LEVEL: 'info',
     });
   });
 
-  it('parses valid explicit values', () => {
+  it('parses valid explicit production values', () => {
     expect(
       loadEnv({
         NODE_ENV: 'production',
         API_HOST: '0.0.0.0',
         API_PORT: '8080',
+        MONGODB_URI: 'mongodb+srv://cluster.example.net/sappbite_prod',
+        STOREFRONT_ORIGIN: 'https://sappbite.example.com',
+        ADMIN_ORIGIN: 'https://admin.sappbite.example.com',
+        PAYMENT_SIMULATOR_ENABLED: 'true',
+        PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: 'false',
+        PAYMENT_SIMULATOR_DEFAULT_SCENARIO: 'DECLINE',
+        LOG_LEVEL: 'warn',
       }),
     ).toEqual({
       NODE_ENV: 'production',
       API_HOST: '0.0.0.0',
       API_PORT: 8080,
+      MONGODB_URI: 'mongodb+srv://cluster.example.net/sappbite_prod',
+      STOREFRONT_ORIGIN: 'https://sappbite.example.com',
+      ADMIN_ORIGIN: 'https://admin.sappbite.example.com',
+      PAYMENT_SIMULATOR_ENABLED: true,
+      PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: false,
+      PAYMENT_SIMULATOR_DEFAULT_SCENARIO: 'DECLINE',
+      LOG_LEVEL: 'warn',
     });
+  });
+
+  it('rejects missing or invalid MONGODB_URI', () => {
+    expect(() => loadEnv({})).toThrow('MONGODB_URI');
+    expect(() => loadEnv({ MONGODB_URI: 'http://localhost:27017' })).toThrow('MONGODB_URI');
+    expect(() => loadEnv({ MONGODB_URI: '   ' })).toThrow('MONGODB_URI');
+  });
+
+  it('rejects disabling the internal payment simulator or enabling scenario selection in production', () => {
+    expect(() => loadEnv({ ...BASE_VALID_ENV, PAYMENT_SIMULATOR_ENABLED: 'false' })).toThrow(
+      'PAYMENT_SIMULATOR_ENABLED',
+    );
+    expect(() =>
+      loadEnv({
+        ...BASE_VALID_ENV,
+        NODE_ENV: 'production',
+        PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: 'true',
+      }),
+    ).toThrow('PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION');
+  });
+
+  it('rejects invalid CORS origin values', () => {
+    expect(() =>
+      loadEnv({ ...BASE_VALID_ENV, STOREFRONT_ORIGIN: 'http://localhost:5174/' }),
+    ).toThrow('STOREFRONT_ORIGIN');
+    expect(() => loadEnv({ ...BASE_VALID_ENV, ADMIN_ORIGIN: 'ftp://admin.local' })).toThrow(
+      'ADMIN_ORIGIN',
+    );
   });
 
   it.each([
@@ -40,15 +93,13 @@ describe('API runtime env validation', () => {
     '',
     '   ',
   ])('rejects invalid API_PORT value: %s', (port) => {
-    expect(() => loadEnv({ API_PORT: port })).toThrow('API_PORT');
+    expect(() => loadEnv({ ...BASE_VALID_ENV, API_PORT: port })).toThrow('API_PORT');
   });
 
   it('trims valid base-10 API_PORT and accepts IPv6 hosts', () => {
-    expect(loadEnv({ API_PORT: ' 4001 ', API_HOST: '::1' })).toEqual({
-      NODE_ENV: 'development',
-      API_HOST: '::1',
-      API_PORT: 4001,
-    });
+    const parsed = loadEnv({ ...BASE_VALID_ENV, API_PORT: ' 4001 ', API_HOST: '::1' });
+    expect(parsed.API_HOST).toBe('::1');
+    expect(parsed.API_PORT).toBe(4001);
   });
 
   it.each([
@@ -64,15 +115,15 @@ describe('API runtime env validation', () => {
     'localhost#frag',
     '999.999.999.999',
   ])('rejects invalid API_HOST value: %s', (host) => {
-    expect(() => loadEnv({ API_HOST: host })).toThrow('API_HOST');
+    expect(() => loadEnv({ ...BASE_VALID_ENV, API_HOST: host })).toThrow('API_HOST');
   });
 
   it('accepts valid DNS hostnames for API_HOST', () => {
-    expect(loadEnv({ API_HOST: 'localhost' }).API_HOST).toBe('localhost');
-    expect(loadEnv({ API_HOST: 'api.internal' }).API_HOST).toBe('api.internal');
+    expect(loadEnv({ ...BASE_VALID_ENV, API_HOST: 'localhost' }).API_HOST).toBe('localhost');
+    expect(loadEnv({ ...BASE_VALID_ENV, API_HOST: 'api.internal' }).API_HOST).toBe('api.internal');
   });
 
   it('rejects unsupported NODE_ENV values', () => {
-    expect(() => loadEnv({ NODE_ENV: 'staging' })).toThrow('NODE_ENV');
+    expect(() => loadEnv({ ...BASE_VALID_ENV, NODE_ENV: 'staging' })).toThrow('NODE_ENV');
   });
 });

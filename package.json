@@ -22,7 +22,9 @@
     "lint": "npm run build -w @sappbite/contracts && node scripts/bin.mjs eslint .",
     "format": "node scripts/bin.mjs prettier --write .",
     "format:check": "node scripts/bin.mjs prettier --check .",
-    "test": "npm run build -w @sappbite/contracts && npm run test --workspaces"
+    "test": "npm run build -w @sappbite/contracts && npm run test --workspaces",
+    "seed": "npm run build -w @sappbite/contracts && npm run seed -w @sappbite/api",
+    "seed:reset": "npm run build -w @sappbite/contracts && npm run seed:reset -w @sappbite/api"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

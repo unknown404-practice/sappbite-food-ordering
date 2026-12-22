@@ -9,17 +9,26 @@
     "build": "node ../../scripts/bin.mjs typescript:tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "node ../../scripts/bin.mjs typescript:tsc -p tsconfig.json --noEmit",
-    "test": "node ../../scripts/bin.mjs vitest run"
+    "test": "node ../../scripts/bin.mjs vitest run",
+    "seed": "node ../../scripts/bin.mjs tsx src/seed/seed.ts",
+    "seed:reset": "node ../../scripts/bin.mjs tsx src/seed/reset.ts"
   },
   "dependencies": {
     "@sappbite/contracts": "0.1.0",
+    "cors": "2.8.6",
+    "dotenv": "18.0.10",
     "express": "5.3.0",
+    "helmet": "9.0.0",
+    "mongoose": "9.13.6",
+    "pino": "10.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/cors": "2.8.19",
     "@types/express": "5.0.6",
     "@types/node": "24.19.5",
     "@types/supertest": "7.2.1",
+    "mongodb-memory-server": "12.1.0",
     "supertest": "7.3.2",
     "tsx": "4.23.16",
     "typescript": "5.9.3",
