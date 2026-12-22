@@ -1,5 +1,5 @@
 import type { AuthSessionData, LoginRequest, LogoutData, UserDto } from '@sappbite/contracts';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ApiClientError,
   apiRequest,
@@ -11,8 +11,10 @@ import { AdminAuthContext, type AdminAuthContextValue, type AdminAuthStatus } fr
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AdminAuthStatus>('loading');
   const [user, setUser] = useState<UserDto | null>(null);
+  const sessionEpochRef = useRef(0);
 
   const clearSessionOnServer = useCallback(async (): Promise<void> => {
+    setAccessToken(null);
     try {
       await apiRequest<LogoutData>('/auth/logout', {
         method: 'POST',
@@ -28,10 +30,11 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const effectEpoch = sessionEpochRef.current;
 
     void refreshAccessSession()
       .then(async (session) => {
-        if (!active) return;
+        if (!active || sessionEpochRef.current !== effectEpoch) return;
         if (!session) {
           setUser(null);
           setStatus('unauthenticated');
@@ -39,7 +42,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         }
         if (session.user.role !== 'admin') {
           await clearSessionOnServer();
-          if (!active) return;
+          if (!active || sessionEpochRef.current !== effectEpoch) return;
           setUser(null);
           setStatus('forbidden');
           return;
@@ -48,7 +51,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         setStatus('authenticated');
       })
       .catch(() => {
-        if (!active) return;
+        if (!active || sessionEpochRef.current !== effectEpoch) return;
         setAccessToken(null);
         setUser(null);
         setStatus('unauthenticated');
@@ -67,6 +70,8 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         auth: false,
         retryOnUnauthorized: false,
       });
+
+      sessionEpochRef.current += 1;
 
       if (data.user.role !== 'admin') {
         await clearSessionOnServer();
@@ -88,6 +93,10 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async (): Promise<void> => {
+    sessionEpochRef.current += 1;
+    setAccessToken(null);
+    setUser(null);
+    setStatus('unauthenticated');
     try {
       await apiRequest<LogoutData>('/auth/logout', {
         method: 'POST',
@@ -96,8 +105,6 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       });
     } finally {
       setAccessToken(null);
-      setUser(null);
-      setStatus('unauthenticated');
     }
   }, []);
 

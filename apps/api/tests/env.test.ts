@@ -151,13 +151,25 @@ describe('API runtime env validation', () => {
     expect(() => loadEnv({ ...BASE_VALID_ENV, NODE_ENV: 'staging' })).toThrow('NODE_ENV');
   });
 
-  it('rejects missing or short JWT_ACCESS_SECRET and REFRESH_TOKEN_SECRET', () => {
+  it('rejects missing, short, whitespace-only, or identical JWT and refresh secrets', () => {
     expect(() => loadEnv({ ...BASE_VALID_ENV, JWT_ACCESS_SECRET: 'too-short' })).toThrow(
       'JWT_ACCESS_SECRET',
     );
     expect(() => loadEnv({ ...BASE_VALID_ENV, REFRESH_TOKEN_SECRET: 'too-short' })).toThrow(
       'REFRESH_TOKEN_SECRET',
     );
+    expect(() => loadEnv({ ...BASE_VALID_ENV, JWT_ACCESS_SECRET: ' '.repeat(32) })).toThrow(
+      'JWT_ACCESS_SECRET',
+    );
+    expect(() => loadEnv({ ...BASE_VALID_ENV, REFRESH_TOKEN_SECRET: ' '.repeat(32) })).toThrow(
+      'REFRESH_TOKEN_SECRET',
+    );
+    expect(() =>
+      loadEnv({
+        ...BASE_VALID_ENV,
+        REFRESH_TOKEN_SECRET: BASE_VALID_ENV.JWT_ACCESS_SECRET,
+      }),
+    ).toThrow('REFRESH_TOKEN_SECRET must be different from JWT_ACCESS_SECRET');
   });
 
   it('rejects out-of-range JWT_ACCESS_TTL_SECONDS and REFRESH_TOKEN_TTL_DAYS', () => {

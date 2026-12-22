@@ -268,4 +268,70 @@ describe('Storefront shell', () => {
     expect(refreshCalls).toBe(1);
     expect(getAccessToken()).toBe('fresh-jwt');
   });
+
+  it('does not let a stale initial refresh clobber a newer login session', async () => {
+    let resolveInitialRefresh!: (value: Response) => void;
+    const initialRefreshPromise = new Promise<Response>((resolve) => {
+      resolveInitialRefresh = resolve;
+    });
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return initialRefreshPromise;
+      }
+      if (url.endsWith('/auth/login')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: {
+                id: '65a000000000000000000002',
+                name: 'Race Winner',
+                email: 'race@example.com',
+                role: 'customer',
+                isActive: true,
+                createdAt: '2026-12-22T00:00:00.000Z',
+                updatedAt: '2026-12-22T00:00:00.000Z',
+              },
+              accessToken: 'login-jwt-winner',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_login' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'race@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password123' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Race Winner')).toBeInTheDocument();
+    });
+    expect(getAccessToken()).toBe('login-jwt-winner');
+
+    // Now resolve the stale initial refresh with 401; it must NOT clobber the active session
+    resolveInitialRefresh(
+      jsonResponse(401, {
+        success: false,
+        error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+        meta: { requestId: 'req_stale' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Race Winner')).toBeInTheDocument();
+    });
+    expect(getAccessToken()).toBe('login-jwt-winner');
+  });
 });

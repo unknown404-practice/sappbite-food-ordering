@@ -396,5 +396,14 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
     expect(third.status).toBe(429);
     expect(third.headers['retry-after']).toBeDefined();
     expect(apiErrorResponseSchema.parse(third.body).error.code).toBe('RATE_LIMIT_EXCEEDED');
+
+    const logoutLimitedApp = createApp({
+      environment: 'test',
+      authRateLimitMax: { logout: 1 },
+    });
+    const firstLogout = await request(logoutLimitedApp).post('/api/v1/auth/logout');
+    expect(firstLogout.status).toBe(200);
+    const secondLogout = await request(logoutLimitedApp).post('/api/v1/auth/logout');
+    expect(secondLogout.status).toBe(429);
   });
 });

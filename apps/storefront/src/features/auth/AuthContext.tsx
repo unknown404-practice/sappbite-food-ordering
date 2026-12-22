@@ -5,20 +5,22 @@ import type {
   RegisterRequest,
   UserDto,
 } from '@sappbite/contracts';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { apiRequest, refreshAccessSession, setAccessToken } from '../../lib/api-client';
 import { AuthContext, type AuthContextValue, type AuthStatus } from './auth-context';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<UserDto | null>(null);
+  const sessionEpochRef = useRef(0);
 
   useEffect(() => {
     let active = true;
+    const effectEpoch = sessionEpochRef.current;
 
     void refreshAccessSession()
       .then((session) => {
-        if (!active) return;
+        if (!active || sessionEpochRef.current !== effectEpoch) return;
         if (session) {
           setUser(session.user);
           setStatus('authenticated');
@@ -28,7 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {
-        if (!active) return;
+        if (!active || sessionEpochRef.current !== effectEpoch) return;
         setAccessToken(null);
         setUser(null);
         setStatus('unauthenticated');
@@ -46,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       auth: false,
       retryOnUnauthorized: false,
     });
+    sessionEpochRef.current += 1;
     setAccessToken(data.accessToken);
     setUser(data.user);
     setStatus('authenticated');
@@ -59,6 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       auth: false,
       retryOnUnauthorized: false,
     });
+    sessionEpochRef.current += 1;
     setAccessToken(data.accessToken);
     setUser(data.user);
     setStatus('authenticated');
@@ -66,6 +70,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
+    sessionEpochRef.current += 1;
+    setAccessToken(null);
+    setUser(null);
+    setStatus('unauthenticated');
     try {
       await apiRequest<LogoutData>('/auth/logout', {
         method: 'POST',
@@ -74,8 +82,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     } finally {
       setAccessToken(null);
-      setUser(null);
-      setStatus('unauthenticated');
     }
   }, []);
 

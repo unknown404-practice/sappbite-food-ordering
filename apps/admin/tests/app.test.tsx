@@ -195,4 +195,69 @@ describe('Admin shell & auth', () => {
   ])('rejects invalid API base URL: %s', (rawValue) => {
     expect(() => resolveApiBaseUrl(rawValue)).toThrow('Invalid VITE_API_BASE_URL');
   });
+
+  it('does not let a stale initial refresh clobber a newer admin login session', async () => {
+    let resolveInitialRefresh!: (value: Response) => void;
+    const initialRefreshPromise = new Promise<Response>((resolve) => {
+      resolveInitialRefresh = resolve;
+    });
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return initialRefreshPromise;
+      }
+      if (url.endsWith('/auth/login')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: {
+                id: '65a000000000000000000099',
+                name: 'SappBite Admin',
+                email: 'admin@sappbite.local',
+                role: 'admin',
+                isActive: true,
+                createdAt: '2026-12-22T00:00:00.000Z',
+                updatedAt: '2026-12-22T00:00:00.000Z',
+              },
+              accessToken: 'admin-jwt-winner',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_admin_login' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'admin@sappbite.local' },
+    });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'AdminPass123' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /operations dashboard/i })).toBeInTheDocument();
+    });
+
+    resolveInitialRefresh(
+      jsonResponse(401, {
+        success: false,
+        error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+        meta: { requestId: 'req_stale' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /operations dashboard/i })).toBeInTheDocument();
+    });
+  });
 });
