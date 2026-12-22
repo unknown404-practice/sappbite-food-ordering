@@ -23,7 +23,7 @@ export interface PaymentAttemptDocument {
   idempotencyKey: string;
   simulatorVersion: string;
   resolvedAt?: Date;
-  metadata?: Record<string, string>;
+  metadata?: Map<string, string>;
   createdAt: Date;
   updatedAt: Date;
 }

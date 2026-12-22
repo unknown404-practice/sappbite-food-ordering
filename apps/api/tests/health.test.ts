@@ -2,6 +2,7 @@ import { apiErrorResponseSchema, healthResponseSchema } from '@sappbite/contract
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import { createLogger } from '../src/infrastructure/logger.js';
 import { AppError } from '../src/middleware/error-handler.js';
 import { getRequestId } from '../src/middleware/request-id.js';
 
@@ -130,6 +131,7 @@ describe('API health and middleware', () => {
   it('returns 400 INVALID_REQUEST_URI for malformed percent-encoding in route params', async () => {
     const app = createApp({
       environment: 'production',
+      logger: createLogger('silent'),
       registerExtraRoutes: (instance) => {
         instance.get('/__test__/items/:id', (req, res) => {
           res.json({ id: req.params['id'] });
@@ -150,7 +152,7 @@ describe('API health and middleware', () => {
   it('returns 400 BAD_REQUEST on corrupt gzip request body without logging 500', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      const app = createApp({ environment: 'production' });
+      const app = createApp({ environment: 'production', logger: createLogger('silent') });
       const response = await request(app)
         .post('/api/v1/health')
         .set('content-type', 'application/json')
@@ -206,6 +208,7 @@ describe('API health and middleware', () => {
     try {
       const app = createApp({
         environment: 'production',
+        logger: createLogger('silent'),
         registerExtraRoutes: (instance) => {
           instance.get('/__test__/fake-abort', () => {
             throw Object.assign(new Error('request aborted'), {
@@ -250,6 +253,7 @@ describe('API health and middleware', () => {
     try {
       const app = createApp({
         environment: 'production',
+        logger: createLogger('silent'),
         registerExtraRoutes: (instance) => {
           instance.get('/__test__/boom', async () => {
             await Promise.resolve();

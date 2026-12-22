@@ -7,6 +7,7 @@ import {
 } from '@sappbite/contracts';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import request from 'supertest';
+import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connectDatabase, disconnectDatabase } from '../src/infrastructure/database.js';
@@ -114,6 +115,26 @@ describe('MongoDB models, seeding, readiness, and read-only foods API', () => {
     expect(Reflect.get(sessionJson, 'refreshTokenHash')).toBeUndefined();
 
     await expect(resetLocalFoods('production')).rejects.toThrow('production');
+    await expect(resetLocalFoods('PRODUCTION')).rejects.toThrow('production');
+    await expect(resetLocalFoods(' production ')).rejects.toThrow('production');
+  });
+
+  it('persists PaymentAttempt metadata as a typed Map<string, string>', async () => {
+    const attempt = await PaymentAttemptModel.create({
+      attemptReference: 'att_test_map_1',
+      orderId: new Types.ObjectId(),
+      userId: new Types.ObjectId(),
+      amountPaise: 24900,
+      method: 'SIMULATED_UPI',
+      scenario: 'APPROVE',
+      status: 'SIMULATED_SUCCEEDED',
+      idempotencyKey: 'idem_key_map_12345',
+      metadata: new Map([['channel', 'storefront-demo']]),
+    });
+
+    const reloaded = await PaymentAttemptModel.findById(attempt._id).exec();
+    expect(reloaded?.metadata).toBeInstanceOf(Map);
+    expect(reloaded?.metadata?.get('channel')).toBe('storefront-demo');
   });
 
   it('lists, filters, searches, and paginates persisted foods safely', async () => {
@@ -170,6 +191,23 @@ describe('MongoDB models, seeding, readiness, and read-only foods API', () => {
     expect(invalidQuery.status).toBe(400);
     const parsedError = apiErrorResponseSchema.parse(invalidQuery.body);
     expect(parsedError.error.code).toBe('VALIDATION_ERROR');
+
+    const unavailableOnly = await request(app).get('/api/v1/foods?available=false');
+    expect(unavailableOnly.status).toBe(200);
+    const parsedUnavailable = foodListResponseSchema.parse(unavailableOnly.body);
+    expect(parsedUnavailable.data.items).toHaveLength(1);
+    expect(parsedUnavailable.data.items[0]?.slug).toBe('sold-out-seasonal-salad');
+
+    const beyondLastPage = await request(app).get('/api/v1/foods?page=99&pageSize=12');
+    expect(beyondLastPage.status).toBe(200);
+    const parsedBeyond = foodListResponseSchema.parse(beyondLastPage.body);
+    expect(parsedBeyond.data.items).toHaveLength(0);
+    expect(parsedBeyond.data.pagination.hasNextPage).toBe(false);
+    expect(parsedBeyond.data.pagination.hasPreviousPage).toBe(true);
+
+    const blankSearch = await request(app).get('/api/v1/foods?search=%20%20');
+    expect(blankSearch.status).toBe(400);
+    expect(apiErrorResponseSchema.parse(blankSearch.body).error.code).toBe('VALIDATION_ERROR');
   });
 
   it('fetches food detail by ID and rejects invalid, missing, or inactive foods', async () => {

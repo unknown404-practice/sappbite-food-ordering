@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { bootstrapDotenv, loadEnv } from '../config/env.js';
 import { connectDatabase, disconnectDatabase } from '../infrastructure/database.js';
@@ -5,7 +6,7 @@ import { createLogger } from '../infrastructure/logger.js';
 import { FoodModel } from '../models/index.js';
 
 export async function resetLocalFoods(nodeEnv: string): Promise<number> {
-  if (nodeEnv === 'production') {
+  if (nodeEnv.trim().toLowerCase() === 'production') {
     throw new Error('Refusing to run seed reset in production environment.');
   }
   const result = await FoodModel.deleteMany({});
@@ -24,7 +25,7 @@ async function main(): Promise<void> {
 }
 
 const isDirectExecution =
-  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (isDirectExecution) {
   main().catch((error: unknown) => {

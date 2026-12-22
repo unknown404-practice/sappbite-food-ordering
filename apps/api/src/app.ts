@@ -28,7 +28,7 @@ export function createApp(options: CreateAppOptions): Express {
   app.use(requestIdMiddleware);
 
   app.use((req, res, next) => {
-    const startMs = Date.now();
+    const startMs = performance.now();
     res.on('finish', () => {
       logger.info(
         {
@@ -36,7 +36,7 @@ export function createApp(options: CreateAppOptions): Express {
           method: req.method,
           path: req.path,
           statusCode: res.statusCode,
-          durationMs: Date.now() - startMs,
+          durationMs: Math.round(performance.now() - startMs),
         },
         'HTTP request completed',
       );

@@ -1,5 +1,5 @@
 import { FOOD_CATEGORIES, type FoodCategory, type FoodDto } from '@sappbite/contracts';
-import { model, Schema, type HydratedDocument } from 'mongoose';
+import { model, Schema, type HydratedDocument, type Types } from 'mongoose';
 
 export interface FoodDocument {
   name: string;
@@ -57,7 +57,23 @@ foodSchema.index({ isActive: 1, category: 1, isAvailable: 1, name: 1 });
 
 export const FoodModel = model<FoodDocument>('Food', foodSchema);
 
-export function toFoodDto(doc: HydratedFood): FoodDto {
+export type FoodDtoSource = Pick<
+  FoodDocument,
+  | 'name'
+  | 'slug'
+  | 'description'
+  | 'pricePaise'
+  | 'category'
+  | 'imageKey'
+  | 'isAvailable'
+  | 'isActive'
+  | 'createdAt'
+  | 'updatedAt'
+> & {
+  _id: Types.ObjectId;
+};
+
+export function toFoodDto(doc: FoodDtoSource): FoodDto {
   return {
     id: doc._id.toString(),
     name: doc.name,
