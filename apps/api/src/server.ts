@@ -67,6 +67,14 @@ async function start(): Promise<void> {
     environment: env.NODE_ENV,
     allowedOrigins: [env.STOREFRONT_ORIGIN, env.ADMIN_ORIGIN],
     logger,
+    auth: {
+      accessSecret: env.JWT_ACCESS_SECRET,
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE,
+      accessTtlSeconds: env.JWT_ACCESS_TTL_SECONDS,
+      refreshSecret: env.REFRESH_TOKEN_SECRET,
+      refreshTtlDays: env.REFRESH_TOKEN_TTL_DAYS,
+    },
   });
 
   const server: Server = app.listen(env.API_PORT, env.API_HOST, (error?: Error) => {

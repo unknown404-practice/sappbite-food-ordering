@@ -1,0 +1,253 @@
+import {
+  normalizeEmail,
+  type AuthSessionData,
+  type LoginRequest,
+  type LogoutData,
+  type RegisterRequest,
+  type UserDto,
+} from '@sappbite/contracts';
+import type { Types } from 'mongoose';
+import { AppError } from '../../middleware/error-handler.js';
+import { SessionModel, UserModel } from '../../models/index.js';
+import type { UserDocument } from '../../models/user.model.js';
+import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from './password.js';
+import {
+  generateRefreshToken,
+  hashRefreshToken,
+  signAccessToken,
+  type AuthTokenConfig,
+} from './tokens.js';
+
+export interface SessionClientMetadata {
+  userAgent?: string | undefined;
+  ipAddress?: string | undefined;
+}
+
+export interface AuthSessionResult extends AuthSessionData {
+  refreshToken: string;
+  refreshExpiresAt: Date;
+}
+
+interface LeanUserRecord extends UserDocument {
+  _id: Types.ObjectId;
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+export function toUserDto(user: LeanUserRecord): UserDto {
+  const base: UserDto = {
+    id: user._id.toString(),
+    name: user.name,
+    email: user.emailNormalized,
+    role: user.role,
+    isActive: user.isActive,
+    createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
+  };
+
+  if (user.phone !== undefined) {
+    base.phone = user.phone;
+  }
+
+  return base;
+}
+
+async function createSessionForUser(
+  user: LeanUserRecord,
+  meta: SessionClientMetadata,
+  tokenConfig: AuthTokenConfig,
+): Promise<AuthSessionResult> {
+  const refreshToken = generateRefreshToken();
+  const refreshTokenHash = hashRefreshToken(refreshToken, tokenConfig.refreshSecret);
+  const refreshExpiresAt = new Date(Date.now() + tokenConfig.refreshTtlDays * 24 * 60 * 60 * 1000);
+
+  await SessionModel.create({
+    userId: user._id,
+    refreshTokenHash,
+    ...(meta.userAgent ? { userAgent: meta.userAgent.slice(0, 512) } : {}),
+    ...(meta.ipAddress ? { ipAddress: meta.ipAddress.slice(0, 64) } : {}),
+    expiresAt: refreshExpiresAt,
+  });
+
+  const { token: accessToken, expiresInSeconds } = signAccessToken(
+    { sub: user._id.toString(), role: user.role },
+    tokenConfig,
+  );
+
+  return {
+    user: toUserDto(user),
+    accessToken,
+    expiresInSeconds,
+    refreshToken,
+    refreshExpiresAt,
+  };
+}
+
+export async function registerCustomer(
+  input: RegisterRequest,
+  meta: SessionClientMetadata,
+  tokenConfig: AuthTokenConfig,
+): Promise<AuthSessionResult> {
+  const emailNormalized = normalizeEmail(input.email);
+
+  const existing = await UserModel.exists({ emailNormalized });
+  if (existing) {
+    throw new AppError(409, 'EMAIL_ALREADY_EXISTS', 'An account with this email already exists.');
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  let createdUser: LeanUserRecord;
+  try {
+    const doc = await UserModel.create({
+      name: input.name,
+      emailNormalized,
+      passwordHash,
+      role: 'customer',
+      ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      isActive: true,
+    });
+    createdUser = doc.toObject();
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      throw new AppError(409, 'EMAIL_ALREADY_EXISTS', 'An account with this email already exists.');
+    }
+    throw error;
+  }
+
+  return createSessionForUser(createdUser, meta, tokenConfig);
+}
+
+export async function loginUser(
+  input: LoginRequest,
+  meta: SessionClientMetadata,
+  tokenConfig: AuthTokenConfig,
+): Promise<AuthSessionResult> {
+  const emailNormalized = normalizeEmail(input.email);
+  const user = await UserModel.findOne({ emailNormalized }).select('+passwordHash').lean();
+
+  if (!user) {
+    await verifyPassword(input.password, DUMMY_PASSWORD_HASH);
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+  }
+
+  const passwordValid = await verifyPassword(input.password, user.passwordHash);
+  if (!passwordValid || !user.isActive) {
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+  }
+
+  return createSessionForUser(user, meta, tokenConfig);
+}
+
+export async function refreshUserSession(
+  refreshToken: string | undefined,
+  meta: SessionClientMetadata,
+  tokenConfig: AuthTokenConfig,
+): Promise<AuthSessionResult> {
+  if (!refreshToken) {
+    throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh session is missing or invalid.');
+  }
+
+  const refreshTokenHash = hashRefreshToken(refreshToken, tokenConfig.refreshSecret);
+  const existingSession = await SessionModel.findOne({ refreshTokenHash }).lean();
+
+  if (!existingSession) {
+    throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh session is missing or invalid.');
+  }
+
+  if (existingSession.revokedAt) {
+    await SessionModel.updateMany(
+      { userId: existingSession.userId, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date() } },
+    );
+    throw new AppError(401, 'SESSION_REVOKED', 'Session was revoked. Please sign in again.');
+  }
+
+  const now = new Date();
+  if (existingSession.expiresAt.getTime() <= now.getTime()) {
+    await SessionModel.updateOne(
+      { _id: existingSession._id, revokedAt: { $exists: false } },
+      { $set: { revokedAt: now } },
+    );
+    throw new AppError(401, 'SESSION_EXPIRED', 'Session expired. Please sign in again.');
+  }
+
+  const user = await UserModel.findById(existingSession.userId).lean();
+  if (!user || !user.isActive) {
+    await SessionModel.updateOne(
+      { _id: existingSession._id, revokedAt: { $exists: false } },
+      { $set: { revokedAt: now } },
+    );
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
+  }
+
+  const nextRefreshToken = generateRefreshToken();
+  const nextRefreshTokenHash = hashRefreshToken(nextRefreshToken, tokenConfig.refreshSecret);
+  const nextExpiresAt = new Date(Date.now() + tokenConfig.refreshTtlDays * 24 * 60 * 60 * 1000);
+
+  const replacementSession = await SessionModel.create({
+    userId: user._id,
+    refreshTokenHash: nextRefreshTokenHash,
+    ...(meta.userAgent ? { userAgent: meta.userAgent.slice(0, 512) } : {}),
+    ...(meta.ipAddress ? { ipAddress: meta.ipAddress.slice(0, 64) } : {}),
+    expiresAt: nextExpiresAt,
+  });
+
+  const rotated = await SessionModel.findOneAndUpdate(
+    { _id: existingSession._id, revokedAt: { $exists: false } },
+    { $set: { revokedAt: now, replacedBySessionId: replacementSession._id } },
+    { returnDocument: 'before' },
+  ).lean();
+
+  if (!rotated) {
+    await SessionModel.deleteOne({ _id: replacementSession._id });
+    await SessionModel.updateMany(
+      { userId: existingSession.userId, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date() } },
+    );
+    throw new AppError(401, 'SESSION_REVOKED', 'Session was revoked. Please sign in again.');
+  }
+
+  const { token: accessToken, expiresInSeconds } = signAccessToken(
+    { sub: user._id.toString(), role: user.role },
+    tokenConfig,
+  );
+
+  return {
+    user: toUserDto(user),
+    accessToken,
+    expiresInSeconds,
+    refreshToken: nextRefreshToken,
+    refreshExpiresAt: nextExpiresAt,
+  };
+}
+
+export async function logoutUserSession(
+  refreshToken: string | undefined,
+  tokenConfig: AuthTokenConfig,
+): Promise<LogoutData> {
+  if (refreshToken) {
+    const refreshTokenHash = hashRefreshToken(refreshToken, tokenConfig.refreshSecret);
+    await SessionModel.updateOne(
+      { refreshTokenHash, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date() } },
+    );
+  }
+
+  return { loggedOut: true };
+}
+
+export async function getCurrentUserProfile(userId: string): Promise<UserDto> {
+  const user = await UserModel.findById(userId).lean();
+  if (!user || !user.isActive) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
+  }
+  return toUserDto(user);
+}

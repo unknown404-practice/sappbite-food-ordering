@@ -24,6 +24,7 @@
     "format:check": "node scripts/bin.mjs prettier --check .",
     "test": "npm run build -w @sappbite/contracts && npm run test --workspaces",
     "seed": "npm run build -w @sappbite/contracts && npm run seed -w @sappbite/api",
+    "seed:admin": "npm run build -w @sappbite/contracts && npm run seed:admin -w @sappbite/api",
     "seed:reset": "npm run build -w @sappbite/contracts && npm run seed:reset -w @sappbite/api"
   },
   "devDependencies": {

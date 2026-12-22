@@ -6,14 +6,27 @@ import type { Logger } from 'pino';
 import { createLogger } from './infrastructure/logger.js';
 import { AppError, createErrorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { getRequestId, requestIdMiddleware } from './middleware/request-id.js';
+import { createAuthRouter, type CreateAuthRouterOptions } from './modules/auth/auth.routes.js';
+import type { AuthTokenConfig } from './modules/auth/tokens.js';
 import { createFoodsRouter } from './modules/foods/foods.routes.js';
 import { createHealthRouter } from './routes/health.js';
+
+const TEST_FALLBACK_AUTH_CONFIG: AuthTokenConfig = {
+  accessSecret: 'test-only-fallback-access-secret-min-32-chars',
+  issuer: 'sappbite-api',
+  audience: 'sappbite-clients',
+  accessTtlSeconds: 900,
+  refreshSecret: 'test-only-fallback-refresh-secret-min-32-chars',
+  refreshTtlDays: 7,
+};
 
 export interface CreateAppOptions {
   environment: 'development' | 'test' | 'production';
   allowedOrigins?: readonly string[];
   logger?: Logger;
-  registerExtraRoutes?: (app: Express) => void;
+  auth?: AuthTokenConfig;
+  authRateLimitMax?: CreateAuthRouterOptions['rateLimitMax'];
+  registerExtraRoutes?: (app: Express, authConfig: AuthTokenConfig) => void;
 }
 
 export function createApp(options: CreateAppOptions): Express {
@@ -61,11 +74,28 @@ export function createApp(options: CreateAppOptions): Express {
 
   app.use(express.json({ limit: '1mb' }));
 
+  const authConfig =
+    options.auth ??
+    (() => {
+      if (options.environment !== 'test' && process.env['NODE_ENV'] !== 'test') {
+        throw new Error('AuthTokenConfig is required in non-test environments.');
+      }
+      return TEST_FALLBACK_AUTH_CONFIG;
+    })();
+
   app.use(API_PREFIX, createHealthRouter(options.environment));
+  app.use(
+    API_PREFIX,
+    createAuthRouter({
+      environment: options.environment,
+      tokenConfig: authConfig,
+      ...(options.authRateLimitMax ? { rateLimitMax: options.authRateLimitMax } : {}),
+    }),
+  );
   app.use(API_PREFIX, createFoodsRouter());
 
   if (options.registerExtraRoutes) {
-    options.registerExtraRoutes(app);
+    options.registerExtraRoutes(app, authConfig);
   }
 
   app.use(notFoundHandler);

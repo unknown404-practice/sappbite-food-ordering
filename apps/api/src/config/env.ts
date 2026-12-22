@@ -7,6 +7,7 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 
 const BASE_10_PORT_PATTERN = /^[1-9]\d{0,4}$/;
+const BASE_10_POSITIVE_INT_PATTERN = /^[1-9]\d*$/;
 const DNS_HOSTNAME_PATTERN =
   /^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*$/;
 const MONGODB_URI_PATTERN = /^mongodb(?:\+srv)?:\/\/\S+$/;
@@ -59,6 +60,34 @@ const envSchema = z
       .trim()
       .min(1, 'MONGODB_URI is required.')
       .regex(MONGODB_URI_PATTERN, 'MONGODB_URI must start with mongodb:// or mongodb+srv://.'),
+    JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters.'),
+    JWT_ISSUER: z.string().trim().min(1).default('sappbite-api'),
+    JWT_AUDIENCE: z.string().trim().min(1).default('sappbite-clients'),
+    JWT_ACCESS_TTL_SECONDS: z
+      .string()
+      .trim()
+      .regex(BASE_10_POSITIVE_INT_PATTERN, 'JWT_ACCESS_TTL_SECONDS must be a positive integer.')
+      .transform((value) => Number.parseInt(value, 10))
+      .refine(
+        (value) => value >= 60 && value <= 3600,
+        'JWT_ACCESS_TTL_SECONDS must be between 60 and 3600.',
+      )
+      .default(900),
+    REFRESH_TOKEN_SECRET: z
+      .string()
+      .min(32, 'REFRESH_TOKEN_SECRET must be at least 32 characters.'),
+    REFRESH_TOKEN_TTL_DAYS: z
+      .string()
+      .trim()
+      .regex(BASE_10_POSITIVE_INT_PATTERN, 'REFRESH_TOKEN_TTL_DAYS must be a positive integer.')
+      .transform((value) => Number.parseInt(value, 10))
+      .refine(
+        (value) => value >= 1 && value <= 30,
+        'REFRESH_TOKEN_TTL_DAYS must be between 1 and 30.',
+      )
+      .default(7),
+    SEED_ADMIN_EMAIL: z.string().trim().optional(),
+    SEED_ADMIN_PASSWORD: z.string().optional(),
     STOREFRONT_ORIGIN: z
       .string()
       .trim()
@@ -120,6 +149,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): RuntimeEnv {
     API_HOST: source['API_HOST'],
     API_PORT: source['API_PORT'],
     MONGODB_URI: source['MONGODB_URI'],
+    JWT_ACCESS_SECRET: source['JWT_ACCESS_SECRET'],
+    JWT_ISSUER: source['JWT_ISSUER'],
+    JWT_AUDIENCE: source['JWT_AUDIENCE'],
+    JWT_ACCESS_TTL_SECONDS: source['JWT_ACCESS_TTL_SECONDS'],
+    REFRESH_TOKEN_SECRET: source['REFRESH_TOKEN_SECRET'],
+    REFRESH_TOKEN_TTL_DAYS: source['REFRESH_TOKEN_TTL_DAYS'],
+    SEED_ADMIN_EMAIL: source['SEED_ADMIN_EMAIL'],
+    SEED_ADMIN_PASSWORD: source['SEED_ADMIN_PASSWORD'],
     STOREFRONT_ORIGIN: source['STOREFRONT_ORIGIN'],
     ADMIN_ORIGIN: source['ADMIN_ORIGIN'],
     PAYMENT_SIMULATOR_ENABLED: source['PAYMENT_SIMULATOR_ENABLED'],
