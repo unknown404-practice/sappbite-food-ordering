@@ -281,4 +281,32 @@ describe('API health and middleware', () => {
       errorSpy.mockRestore();
     }
   });
+
+  it('sets Helmet security headers, enforces CORS allowlist, and returns 503 on /ready when disconnected', async () => {
+    const app = createApp({
+      environment: 'test',
+      allowedOrigins: ['http://localhost:5174', 'http://localhost:5175'],
+    });
+
+    const allowed = await request(app).get('/api/v1/health').set('Origin', 'http://localhost:5174');
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers['x-content-type-options']).toBe('nosniff');
+    expect(allowed.headers['access-control-allow-origin']).toBe('http://localhost:5174');
+
+    const denied = await request(app).get('/api/v1/health').set('Origin', 'https://evil.example');
+    expect(denied.status).toBe(403);
+    const deniedParsed = apiErrorResponseSchema.safeParse(denied.body);
+    expect(deniedParsed.success).toBe(true);
+    if (deniedParsed.success) {
+      expect(deniedParsed.data.error.code).toBe('CORS_ORIGIN_DENIED');
+    }
+
+    const ready = await request(app).get('/api/v1/ready');
+    expect(ready.status).toBe(503);
+    const readyParsed = apiErrorResponseSchema.safeParse(ready.body);
+    expect(readyParsed.success).toBe(true);
+    if (readyParsed.success) {
+      expect(readyParsed.data.error.code).toBe('SERVICE_UNAVAILABLE');
+    }
+  });
 });

@@ -21,18 +21,21 @@ Selected versions are pinned with `save-exact=true` in `.npmrc` and locked in `p
 | Component tests        | `@testing-library/react` |                   `16.3.3` | With `@testing-library/jest-dom@8.0.0` and `jsdom@31.3.0`                                                                                                                                    |
 | Linting                | `eslint`                 |                  `10.17.0` | Flat config with `@eslint/js@10.0.1`, `typescript-eslint@8.76.0`, `eslint-plugin-react-hooks@7.1.1`, `eslint-plugin-react-refresh@0.5.8`, `eslint-config-prettier@10.2.0`, `globals@17.15.0` |
 | Formatting             | `prettier`               |                   `3.10.3` | Enforced via `npm run format:check`                                                                                                                                                          |
+| Database ODM           | `mongoose`               |                   `9.13.6` | MongoDB 8.x schema validation, index management, and connection lifecycle                                                                                                                    |
+| Config loader          | `dotenv`                 |                  `18.0.10` | Loads root `.env` in non-test environments before Zod validation                                                                                                                             |
+| Security headers/CORS  | `helmet` / `cors`        |          `9.0.0` / `2.8.6` | Strict API headers and explicit origin allowlist (`@types/cors@2.8.19`)                                                                                                                      |
+| Structured logging     | `pino`                   |                   `10.4.0` | JSON logging with request IDs and secret/credential redaction                                                                                                                                |
+| DB integration tests   | `mongodb-memory-server`  |                   `12.1.0` | Isolated MongoDB `8.0.4` binary for API integration tests                                                                                                                                    |
 
 ## Planned Later-Day Technologies (Not Installed on Day 1)
 
-| Day   | Layer                       | Planned Selection                                                             | Compatibility Check Status                                                                 |
-| ----- | --------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Day 2 | Database                    | MongoDB 8.x + `mongoose` (`9.13.6` latest on registry as of `2026-12-20`)     | To be installed and tested on Day 2                                                        |
-| Day 2 | Security/logging middleware | Helmet, CORS, structured logger (e.g. Pino or equivalent)                     | To be selected on Day 2                                                                    |
-| Day 3 | Auth & hashing              | Argon2id + JWT library + rate limiting                                        | To be benchmarked on Day 3                                                                 |
-| Day 4 | Image uploads               | Multer + file-signature validation + Sharp                                    | To be verified on Node 24 / Windows on Day 4                                               |
-| Day 7 | Payments                    | Internal `PaymentSimulator` TypeScript module (`SAPPBITE_INTERNAL_SIMULATOR`) | No external payment SDK ever permitted                                                     |
-| Day 8 | Containers                  | Docker `29.9.2` + Docker Compose                                              | Note: Docker CLI config returned `Access is denied` inside sandbox during Day 1 inspection |
-| Day 9 | E2E tests                   | Playwright                                                                    | To be added on Day 9                                                                       |
+| Day   | Layer          | Planned Selection                                                             | Compatibility Check Status                                                                 |
+| ----- | -------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Day 3 | Auth & hashing | Argon2id + JWT library + rate limiting                                        | To be benchmarked on Day 3                                                                 |
+| Day 4 | Image uploads  | Multer + file-signature validation + Sharp                                    | To be verified on Node 24 / Windows on Day 4                                               |
+| Day 7 | Payments       | Internal `PaymentSimulator` TypeScript module (`SAPPBITE_INTERNAL_SIMULATOR`) | No external payment SDK ever permitted                                                     |
+| Day 8 | Containers     | Docker `29.9.2` + Docker Compose                                              | Note: Docker CLI config returned `Access is denied` inside sandbox during Day 1 inspection |
+| Day 9 | E2E tests      | Playwright                                                                    | To be added on Day 9                                                                       |
 
 ## GitHub Actions Pinned SHAs
 

@@ -1,56 +1,92 @@
+import type { Server } from 'node:http';
 import { createApp } from './app.js';
-import { loadEnv } from './config/env.js';
+import { bootstrapDotenv, loadEnv } from './config/env.js';
+import { connectDatabase, disconnectDatabase } from './infrastructure/database.js';
+import { createLogger } from './infrastructure/logger.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
+bootstrapDotenv();
 const env = loadEnv();
-const app = createApp({ environment: env.NODE_ENV });
+const logger = createLogger(env.LOG_LEVEL);
 
 const displayHost = env.API_HOST.includes(':') ? `[${env.API_HOST}]` : env.API_HOST;
 
-const server = app.listen(env.API_PORT, env.API_HOST, (error?: Error) => {
-  if (error) {
-    console.error(
-      `Failed to start SappBite API on ${displayHost}:${env.API_PORT}: ${error.message}`,
-    );
-    process.exit(1);
-  }
-  console.log(
-    `SappBite API listening on http://${displayHost}:${env.API_PORT} (env=${env.NODE_ENV}, paymentMode=SIMULATION_ONLY)`,
-  );
-});
+async function start(): Promise<void> {
+  await connectDatabase(env.MONGODB_URI, { logger });
 
-let shuttingDown = false;
-
-function shutdown(signal: NodeJS.Signals): void {
-  if (shuttingDown) {
-    return;
-  }
-  shuttingDown = true;
-  console.log(`Received ${signal}; shutting down SappBite API gracefully...`);
-
-  if (!server.listening) {
-    process.exit(0);
-  }
-
-  const forceExitTimer = setTimeout(() => {
-    console.error('Graceful shutdown timed out; forcing exit.');
-    server.closeAllConnections();
-    process.exit(1);
-  }, SHUTDOWN_TIMEOUT_MS);
-  forceExitTimer.unref();
-
-  server.close((error) => {
-    clearTimeout(forceExitTimer);
-    if (error) {
-      console.error('Error while closing HTTP server:', error.message);
-      process.exit(1);
-    }
-    console.log('SappBite API stopped.');
-    process.exit(0);
+  const app = createApp({
+    environment: env.NODE_ENV,
+    allowedOrigins: [env.STOREFRONT_ORIGIN, env.ADMIN_ORIGIN],
+    logger,
   });
-  server.closeIdleConnections();
+
+  const server: Server = app.listen(env.API_PORT, env.API_HOST, (error?: Error) => {
+    if (error) {
+      logger.error(
+        { host: displayHost, port: env.API_PORT, errMessage: error.message },
+        'Failed to start SappBite API',
+      );
+      void disconnectDatabase().finally(() => process.exit(1));
+      return;
+    }
+    logger.info(
+      {
+        host: displayHost,
+        port: env.API_PORT,
+        environment: env.NODE_ENV,
+        paymentMode: 'SIMULATION_ONLY',
+      },
+      `SappBite API listening on http://${displayHost}:${env.API_PORT}`,
+    );
+  });
+
+  let shuttingDown = false;
+
+  function shutdown(signal: NodeJS.Signals): void {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    logger.info({ signal }, 'Shutting down SappBite API gracefully...');
+
+    if (!server.listening) {
+      void disconnectDatabase().finally(() => process.exit(0));
+      return;
+    }
+
+    const forceExitTimer = setTimeout(() => {
+      logger.error('Graceful shutdown timed out; forcing exit.');
+      server.closeAllConnections();
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    forceExitTimer.unref();
+
+    server.close((error) => {
+      clearTimeout(forceExitTimer);
+      void disconnectDatabase()
+        .catch((dbError: unknown) => {
+          const message = dbError instanceof Error ? dbError.message : 'Unknown error';
+          logger.error({ errMessage: message }, 'Error disconnecting MongoDB during shutdown.');
+        })
+        .finally(() => {
+          if (error) {
+            logger.error({ errMessage: error.message }, 'Error while closing HTTP server.');
+            process.exit(1);
+          }
+          logger.info('SappBite API stopped.');
+          process.exit(0);
+        });
+    });
+    server.closeIdleConnections();
+  }
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+start().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : 'Unknown startup error';
+  logger.error({ errMessage: message }, 'SappBite API failed to start.');
+  void disconnectDatabase().finally(() => process.exit(1));
+});

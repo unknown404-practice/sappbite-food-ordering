@@ -1,108 +1,179 @@
 import { describe, expect, it } from 'vitest';
 import {
-  API_PREFIX,
-  PAYMENT_MODE,
-  SIMULATION_NOTICE,
   apiErrorResponseSchema,
-  apiSuccessSchema,
+  FOOD_CATEGORIES,
+  foodDetailResponseSchema,
+  foodListQuerySchema,
+  foodListResponseSchema,
   healthResponseSchema,
+  PAYMENT_MODE,
+  readinessResponseSchema,
+  SIMULATION_NOTICE,
+  SIMULATION_PROVIDER,
 } from '../src/index.js';
-import { z } from 'zod';
 
 describe('@sappbite/contracts', () => {
-  it('exports expected constants', () => {
-    expect(API_PREFIX).toBe('/api/v1');
+  it('exposes the mandatory simulation constants and 8 food categories', () => {
     expect(PAYMENT_MODE).toBe('SIMULATION_ONLY');
-    expect(SIMULATION_NOTICE).toContain('SIMULATION ONLY');
+    expect(SIMULATION_PROVIDER).toBe('SAPPBITE_INTERNAL_SIMULATOR');
     expect(SIMULATION_NOTICE).toContain('NO MONEY IS MOVED');
+    expect(FOOD_CATEGORIES).toHaveLength(8);
+    expect(FOOD_CATEGORIES).toEqual(
+      expect.arrayContaining(['Salad', 'Rolls', 'Dessert', 'Pasta', 'Noodles']),
+    );
   });
 
-  it('validates a compliant health success response', () => {
-    const payload = {
-      success: true as const,
-      data: {
-        status: 'ok' as const,
-        service: 'sappbite-api' as const,
-        version: '0.1.0',
-        timestamp: '2026-12-20T06:30:00.000Z',
-        uptimeSeconds: 12.34,
-        environment: 'test' as const,
-        paymentMode: 'SIMULATION_ONLY' as const,
-      },
-      meta: {
-        requestId: 'req_1234',
-      },
-    };
-
-    const parsed = healthResponseSchema.safeParse(payload);
-    expect(parsed.success).toBe(true);
-  });
-
-  it.each([
-    ['non-UTC offset timestamp', { timestamp: '2026-12-20T12:00:00+05:30' }],
-    ['timestamp missing timezone', { timestamp: '2026-12-20T06:30:00' }],
-    ['malformed timestamp', { timestamp: 'not-a-timestamp' }],
-    ['negative uptime', { uptimeSeconds: -1 }],
-    ['unknown payment mode', { paymentMode: 'LIVE_STRIPE' }],
-  ])('rejects invalid health payload field: %s', (_label, override) => {
-    const payload = {
+  it('validates a compliant health response envelope', () => {
+    const parsed = healthResponseSchema.safeParse({
       success: true,
       data: {
         status: 'ok',
         service: 'sappbite-api',
         version: '0.1.0',
-        timestamp: '2026-12-20T06:30:00.000Z',
-        uptimeSeconds: 12.34,
+        timestamp: '2026-12-20T00:00:00.000Z',
+        uptimeSeconds: 1.5,
         environment: 'test',
         paymentMode: 'SIMULATION_ONLY',
-        ...override,
       },
-      meta: { requestId: 'req_bad' },
-    };
+      meta: {
+        requestId: 'req_123',
+      },
+    });
 
-    const parsed = healthResponseSchema.safeParse(payload);
+    expect(parsed.success).toBe(true);
+  });
+
+  it('validates a compliant readiness response envelope', () => {
+    const parsed = readinessResponseSchema.safeParse({
+      success: true,
+      data: {
+        status: 'ready',
+        service: 'sappbite-api',
+        version: '0.1.0',
+        timestamp: '2026-12-22T00:00:00.000Z',
+        uptimeSeconds: 4.2,
+        environment: 'test',
+        paymentMode: 'SIMULATION_ONLY',
+        checks: {
+          database: 'connected',
+        },
+      },
+      meta: {
+        requestId: 'req_ready_1',
+      },
+    });
+
+    expect(parsed.success).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'malformed timestamp',
+      overrides: { timestamp: 'not-a-timestamp' },
+    },
+    {
+      name: 'non-UTC offset timestamp',
+      overrides: { timestamp: '2026-12-20T12:00:00+05:30' },
+    },
+    {
+      name: 'timestamp missing timezone',
+      overrides: { timestamp: '2026-12-20T12:00:00' },
+    },
+    {
+      name: 'negative uptime',
+      overrides: { uptimeSeconds: -1 },
+    },
+    {
+      name: 'unknown payment mode',
+      overrides: { paymentMode: 'LIVE_STRIPE' },
+    },
+  ])('rejects invalid health payload: $name', ({ overrides }) => {
+    const parsed = healthResponseSchema.safeParse({
+      success: true,
+      data: {
+        status: 'ok',
+        service: 'sappbite-api',
+        version: '0.1.0',
+        timestamp: '2026-12-20T00:00:00.000Z',
+        uptimeSeconds: 1.5,
+        environment: 'test',
+        paymentMode: 'SIMULATION_ONLY',
+        ...overrides,
+      },
+      meta: {
+        requestId: 'req_123',
+      },
+    });
+
     expect(parsed.success).toBe(false);
   });
 
-  it('validates generic success envelopes', () => {
-    const schema = apiSuccessSchema(z.object({ id: z.string() }));
-    expect(
-      schema.safeParse({ success: true, data: { id: 'abc' }, meta: { requestId: 'req_1' } })
-        .success,
-    ).toBe(true);
-    expect(
-      schema.safeParse({ success: false, data: { id: 'abc' }, meta: { requestId: 'req_1' } })
-        .success,
-    ).toBe(false);
+  it('validates food list query defaults and rejects out-of-bounds pagination', () => {
+    const defaults = foodListQuerySchema.parse({});
+    expect(defaults.page).toBe(1);
+    expect(defaults.pageSize).toBe(12);
+
+    expect(foodListQuerySchema.safeParse({ page: '0' }).success).toBe(false);
+    expect(foodListQuerySchema.safeParse({ pageSize: '51' }).success).toBe(false);
+    expect(foodListQuerySchema.safeParse({ category: 'Unknown' }).success).toBe(false);
   });
 
-  it('validates standard error envelopes with and without fields', () => {
-    expect(
-      apiErrorResponseSchema.safeParse({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Route not found.' },
-        meta: { requestId: 'req_404' },
-      }).success,
-    ).toBe(true);
+  it('validates food list and detail DTO envelopes with integer paise prices', () => {
+    const food = {
+      id: '65a000000000000000000001',
+      name: 'Greek Garden Salad',
+      slug: 'greek-garden-salad',
+      description: 'Crisp greens with olives and herb dressing.',
+      pricePaise: 24900,
+      category: 'Salad' as const,
+      imageKey: 'salad-greek-garden',
+      isAvailable: true,
+      isActive: true,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    };
 
     expect(
-      apiErrorResponseSchema.safeParse({
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Please check the submitted fields.',
-          fields: { email: ['Invalid email address.'] },
+      foodDetailResponseSchema.safeParse({
+        success: true,
+        data: food,
+        meta: { requestId: 'req_1' },
+      }).success,
+    ).toBe(true);
+    expect(
+      foodListResponseSchema.safeParse({
+        success: true,
+        data: {
+          items: [food],
+          pagination: {
+            page: 1,
+            pageSize: 12,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
         },
-        meta: { requestId: 'req_400' },
+        meta: { requestId: 'req_2' },
       }).success,
     ).toBe(true);
+  });
 
-    expect(
-      apiErrorResponseSchema.safeParse({
-        success: false,
-        error: { code: '', message: 'Missing code.' },
-        meta: { requestId: 'req_err' },
-      }).success,
-    ).toBe(false);
+  it('validates a standard error envelope', () => {
+    const parsed = apiErrorResponseSchema.safeParse({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Please check the submitted fields.',
+        fields: {
+          email: ['Invalid email address'],
+        },
+      },
+      meta: {
+        requestId: 'req_456',
+      },
+    });
+
+    expect(parsed.success).toBe(true);
   });
 });

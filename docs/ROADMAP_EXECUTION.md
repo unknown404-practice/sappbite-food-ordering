@@ -85,13 +85,21 @@ OCR delegation review (42/42 reviewable files plus 5 test files, baseline config
 
 ## Day 2 — Backend architecture, MongoDB, data models, and menu seeding
 
-| Task ID    | Description                                                                                         | Status    | Evidence / Notes     |
-| ---------- | --------------------------------------------------------------------------------------------------- | --------- | -------------------- |
-| `TASK-2.1` | Configuration (Zod) and application lifecycle (`app.ts`/`server.ts`, CORS, Helmet, logs, readiness) | `PENDING` | First task for Day 2 |
-| `TASK-2.2` | MongoDB and Mongoose connection with retry/backoff and index strategy                               | `PENDING` |                      |
-| `TASK-2.3` | Domain models (User, Food, Cart, Order, PaymentAttempt, PaymentSimulationEvent, Session)            | `PENDING` |                      |
-| `TASK-2.4` | Idempotent seed system (32 foods across 8 categories)                                               | `PENDING` |                      |
-| `TASK-2.5` | Read-only catalog API (`GET /api/v1/foods`, `GET /api/v1/foods/:id`)                                | `PENDING` |                      |
+| Task ID    | Description                                                                                         | Status     | Evidence / Notes                                                                                                                   |
+| ---------- | --------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `TASK-2.1` | Configuration (Zod) and application lifecycle (`app.ts`/`server.ts`, CORS, Helmet, logs, readiness) | `COMPLETE` | Root `.env` loader (`dotenv`), Zod validation (`MONGODB_URI`, simulator flags), Helmet, CORS allowlist, Pino redaction, `/ready`   |
+| `TASK-2.2` | MongoDB and Mongoose connection with retry/backoff and index strategy                               | `COMPLETE` | `database.ts` with bounded exponential backoff, pool/timeouts, readiness mapping, and `ensureModelIndexes()`                       |
+| `TASK-2.3` | Domain models (User, Food, Cart, Order, PaymentAttempt, PaymentSimulationEvent, Session)            | `COMPLETE` | 7 typed Mongoose schemas, unique/compound/TTL indexes, secret-excluding `toJSON`, integer-paise checks, `isPaymentSimulated: true` |
+| `TASK-2.4` | Idempotent seed system (32 foods across 8 categories)                                               | `COMPLETE` | `npm run seed` (`seedFoods()` bulk upsert by `slug`), 32 dishes across 8 categories, production-guarded `npm run seed:reset`       |
+| `TASK-2.5` | Read-only catalog API (`GET /api/v1/foods`, `GET /api/v1/foods/:id`)                                | `COMPLETE` | Category, availability, regex-escaped search, bounded pagination (`max 50`), active-only public visibility, `400`/`404` handling   |
+
+### Day 2 Verification Evidence
+
+Date: `2026-12-22` (branch: `feat/day-02-backend-mongo`)
+
+- **`format:check`, `lint`, `typecheck`, `test`, `build`:** All passed cleanly.
+- **Database integration tests (`mongodb-memory-server` pinned to `8.0.4`):** Verified `/api/v1/ready` (`503` disconnected / `200` connected), 32-dish idempotent seed across all 8 categories, unique indexes across all 6 indexed models, secret-field exclusion on `User`/`Session`, production guard on `resetLocalFoods`, and `GET /api/v1/foods` + `GET /api/v1/foods/:id` positive and negative paths.
+- **Pending live local MongoDB check:** Docker Desktop was not running and `mongod` is not on `PATH`; `npm run seed` and `npm run dev:api` against an external/Compose `MONGODB_URI` are ready to run as soon as Docker Desktop or a MongoDB instance is started.
 
 ## Day 3 — Secure authentication, sessions, and role-based authorization
 
