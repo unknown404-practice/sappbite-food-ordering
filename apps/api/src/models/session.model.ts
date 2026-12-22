@@ -16,7 +16,7 @@ export type HydratedSession = HydratedDocument<SessionDocument>;
 
 const sessionSchema = new Schema<SessionDocument>(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     refreshTokenHash: { type: String, required: true, unique: true, select: false },
     userAgent: { type: String, trim: true, maxlength: 512 },
     ipAddress: { type: String, trim: true, maxlength: 64 },

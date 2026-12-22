@@ -13,35 +13,8 @@ const logger = createLogger(env.LOG_LEVEL);
 const displayHost = env.API_HOST.includes(':') ? `[${env.API_HOST}]` : env.API_HOST;
 
 async function start(): Promise<void> {
-  await connectDatabase(env.MONGODB_URI, { logger });
-
-  const app = createApp({
-    environment: env.NODE_ENV,
-    allowedOrigins: [env.STOREFRONT_ORIGIN, env.ADMIN_ORIGIN],
-    logger,
-  });
-
-  const server: Server = app.listen(env.API_PORT, env.API_HOST, (error?: Error) => {
-    if (error) {
-      logger.error(
-        { host: displayHost, port: env.API_PORT, errMessage: error.message },
-        'Failed to start SappBite API',
-      );
-      void disconnectDatabase().finally(() => process.exit(1));
-      return;
-    }
-    logger.info(
-      {
-        host: displayHost,
-        port: env.API_PORT,
-        environment: env.NODE_ENV,
-        paymentMode: 'SIMULATION_ONLY',
-      },
-      `SappBite API listening on http://${displayHost}:${env.API_PORT}`,
-    );
-  });
-
   let shuttingDown = false;
+  let activeServer: Server | null = null;
 
   function shutdown(signal: NodeJS.Signals): void {
     if (shuttingDown) {
@@ -50,7 +23,8 @@ async function start(): Promise<void> {
     shuttingDown = true;
     logger.info({ signal }, 'Shutting down SappBite API gracefully...');
 
-    if (!server.listening) {
+    const server = activeServer;
+    if (!server || !server.listening) {
       void disconnectDatabase().finally(() => process.exit(0));
       return;
     }
@@ -83,6 +57,38 @@ async function start(): Promise<void> {
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+  await connectDatabase(env.MONGODB_URI, { logger });
+  if (shuttingDown) {
+    return;
+  }
+
+  const app = createApp({
+    environment: env.NODE_ENV,
+    allowedOrigins: [env.STOREFRONT_ORIGIN, env.ADMIN_ORIGIN],
+    logger,
+  });
+
+  const server: Server = app.listen(env.API_PORT, env.API_HOST, (error?: Error) => {
+    if (error) {
+      logger.error(
+        { host: displayHost, port: env.API_PORT, errMessage: error.message },
+        'Failed to start SappBite API',
+      );
+      void disconnectDatabase().finally(() => process.exit(1));
+      return;
+    }
+    logger.info(
+      {
+        host: displayHost,
+        port: env.API_PORT,
+        environment: env.NODE_ENV,
+        paymentMode: 'SIMULATION_ONLY',
+      },
+      `SappBite API listening on http://${displayHost}:${env.API_PORT}`,
+    );
+  });
+  activeServer = server;
 }
 
 start().catch((error: unknown) => {

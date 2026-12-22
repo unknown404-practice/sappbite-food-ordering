@@ -33,8 +33,8 @@ export type HydratedPaymentAttempt = HydratedDocument<PaymentAttemptDocument>;
 const paymentAttemptSchema = new Schema<PaymentAttemptDocument>(
   {
     attemptReference: { type: String, required: true, unique: true, trim: true, maxlength: 64 },
-    orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true, index: true },
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     amountPaise: {
       type: Number,
       required: true,
