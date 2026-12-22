@@ -12,6 +12,7 @@ import { createApp } from '../src/app.js';
 import { connectDatabase, disconnectDatabase } from '../src/infrastructure/database.js';
 import {
   CartModel,
+  ensureModelIndexes,
   FoodModel,
   OrderModel,
   PaymentAttemptModel,
@@ -58,6 +59,7 @@ describe('MongoDB models, seeding, readiness, and read-only foods API', () => {
   });
 
   it('seeds 32 unique foods across 8 categories idempotently and enforces indexes', async () => {
+    await ensureModelIndexes();
     const first = await seedFoods();
     expect(first.insertedCount).toBe(32);
     expect(first.totalSeeded).toBe(32);
