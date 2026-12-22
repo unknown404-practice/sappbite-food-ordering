@@ -26,7 +26,7 @@ import type { AuthTokenConfig } from './tokens.js';
 export const REFRESH_COOKIE_NAME = 'sappbite_refresh';
 
 function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
-  const parsed: Record<string, string> = {};
+  const parsed = Object.create(null) as Record<string, string>;
   if (!cookieHeader) {
     return parsed;
   }

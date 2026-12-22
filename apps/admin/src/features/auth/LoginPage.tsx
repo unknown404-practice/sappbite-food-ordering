@@ -17,6 +17,7 @@ function getSafeRedirectTarget(state: unknown): string {
       typeof candidate === 'string' &&
       candidate.startsWith('/') &&
       !candidate.startsWith('//') &&
+      !candidate.startsWith('/\\') &&
       !candidate.startsWith('/login')
     ) {
       return candidate;

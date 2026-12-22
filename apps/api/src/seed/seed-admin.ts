@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { normalizeEmail, passwordPolicySchema } from '@sappbite/contracts';
+import { normalizedEmailSchema, passwordPolicySchema } from '@sappbite/contracts';
 import { bootstrapDotenv, loadEnv } from '../config/env.js';
 import { connectDatabase, disconnectDatabase } from '../infrastructure/database.js';
 import { createLogger } from '../infrastructure/logger.js';
@@ -19,7 +19,13 @@ export interface SeedAdminResult {
 }
 
 export async function seedAdminUser(input: SeedAdminInput): Promise<SeedAdminResult> {
-  const emailNormalized = normalizeEmail(input.email);
+  const emailResult = normalizedEmailSchema.safeParse(input.email);
+  if (!emailResult.success) {
+    const message = emailResult.error.issues.map((issue) => issue.message).join(' ');
+    throw new Error(`SEED_ADMIN_EMAIL is invalid: ${message}`);
+  }
+  const emailNormalized = emailResult.data;
+
   const passwordResult = passwordPolicySchema.safeParse(input.password);
   if (!passwordResult.success) {
     const message = passwordResult.error.issues.map((issue) => issue.message).join(' ');

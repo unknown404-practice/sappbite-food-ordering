@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/App';
-import { setAccessToken } from '../src/lib/api-client';
+import { apiRequest, getAccessToken, setAccessToken } from '../src/lib/api-client';
 import { DEFAULT_API_BASE_URL, resolveApiBaseUrl } from '../src/lib/env';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -205,5 +205,67 @@ describe('Storefront shell', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Invalid email or password.');
     });
+  });
+
+  it('performs single-flight silent refresh on concurrent 401 responses', async () => {
+    setAccessToken('expired-jwt');
+    let refreshCalls = 0;
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        refreshCalls += 1;
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: {
+                id: '65a000000000000000000010',
+                name: 'Alice',
+                email: 'alice@example.com',
+                role: 'customer',
+                isActive: true,
+                createdAt: '2026-12-22T00:00:00.000Z',
+                updatedAt: '2026-12-22T00:00:00.000Z',
+              },
+              accessToken: 'fresh-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_refresh' },
+          }),
+        );
+      }
+
+      const authHeader = (init?.headers as Record<string, string> | undefined)?.['Authorization'];
+      if (authHeader === 'Bearer fresh-jwt') {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { ok: true },
+            meta: { requestId: 'req_ok' },
+          }),
+        );
+      }
+
+      return Promise.resolve(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Expired' },
+          meta: { requestId: 'req_401' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const [res1, res2] = await Promise.all([
+      apiRequest<{ ok: boolean }>('/protected-1', { auth: true }),
+      apiRequest<{ ok: boolean }>('/protected-2', { auth: true }),
+    ]);
+
+    expect(res1.ok).toBe(true);
+    expect(res2.ok).toBe(true);
+    expect(refreshCalls).toBe(1);
+    expect(getAccessToken()).toBe('fresh-jwt');
   });
 });

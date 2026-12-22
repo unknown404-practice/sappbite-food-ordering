@@ -58,7 +58,7 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
           const auth = getAuthContext(req);
           const ownerIdParam = req.params['ownerId'];
           const ownerId = typeof ownerIdParam === 'string' ? ownerIdParam : '';
-          assertResourceOwnership(auth, ownerId);
+          assertResourceOwnership(auth, ownerId, { allowAdmin: true });
           res.status(200).json({
             success: true,
             data: { ownerId },
@@ -292,6 +292,86 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
       .get('/api/v1/test/admin-only')
       .set('Authorization', `Bearer ${adminSession.accessToken}`);
     expect(adminToAdmin.status).toBe(200);
+
+    // Admin can access customer resource when allowAdmin: true
+    const adminToOrder = await request(app)
+      .get(`/api/v1/test/orders/${custAId}`)
+      .set('Authorization', `Bearer ${adminSession.accessToken}`);
+    expect(adminToOrder.status).toBe(200);
+  });
+
+  it('rejects deactivated users, expired sessions, malformed Bearer headers, and invalid seed inputs', async () => {
+    const regRes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Deactivate Me',
+      email: 'deactivate@example.com',
+      password: 'Password123',
+    });
+    expect(regRes.status).toBe(201);
+    const session = authSessionResponseSchema.parse(regRes.body).data;
+    const cookie = extractCookieValue(
+      regRes.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+
+    // Malformed Authorization headers -> 401
+    expect(
+      (await request(app).get('/api/v1/auth/me').set('Authorization', 'Basic abc')).status,
+    ).toBe(401);
+    expect((await request(app).get('/api/v1/auth/me').set('Authorization', 'Bearer')).status).toBe(
+      401,
+    );
+    expect(
+      (await request(app).get('/api/v1/auth/me').set('Authorization', 'Bearer a b')).status,
+    ).toBe(401);
+
+    // Deactivate user -> login, /me, and /refresh all fail with 401
+    await UserModel.updateOne({ _id: session.user.id }, { $set: { isActive: false } });
+
+    const deactivatedLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'deactivate@example.com',
+      password: 'Password123',
+    });
+    expect(deactivatedLogin.status).toBe(401);
+
+    const deactivatedMe = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${session.accessToken}`);
+    expect(deactivatedMe.status).toBe(401);
+
+    const deactivatedRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie}`]);
+    expect(deactivatedRefresh.status).toBe(401);
+
+    // Expired refresh session -> 401 SESSION_EXPIRED
+    const reg2 = await request(app).post('/api/v1/auth/register').send({
+      name: 'Expired Session',
+      email: 'expired@example.com',
+      password: 'Password123',
+    });
+    const reg2Data = authSessionResponseSchema.parse(reg2.body).data;
+    const cookie2 = extractCookieValue(
+      reg2.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+    await SessionModel.updateMany(
+      { userId: reg2Data.user.id },
+      { $set: { expiresAt: new Date(Date.now() - 60_000) } },
+    );
+
+    const expiredRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie2}`]);
+    expect(expiredRefresh.status).toBe(401);
+    expect(apiErrorResponseSchema.parse(expiredRefresh.body).error.code).toBe('SESSION_EXPIRED');
+
+    // Guarded admin seed rejects invalid email and weak password
+    await expect(
+      seedAdminUser({ email: 'not-an-email', password: 'AdminPassword123' }),
+    ).rejects.toThrow('SEED_ADMIN_EMAIL is invalid');
+    await expect(
+      seedAdminUser({ email: 'valid-admin@sappbite.local', password: 'weak' }),
+    ).rejects.toThrow('SEED_ADMIN_PASSWORD does not meet password policy');
   });
 
   it('rate-limits auth endpoints with 429 and Retry-After header', async () => {
