@@ -1,27 +1,161 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/App';
+import { setAccessToken } from '../src/lib/api-client';
 import { DEFAULT_API_BASE_URL, resolveApiBaseUrl } from '../src/lib/env';
 
-describe('Admin shell', () => {
-  it('redirects root route to /login placeholder and keeps form disabled until Day 3', () => {
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('Admin shell & auth', () => {
+  beforeEach(() => {
+    setAccessToken(null);
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+          meta: { requestId: 'req_init' },
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('redirects unauthenticated /dashboard to /login and renders enabled sign-in form', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <App />
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('heading', { name: /admin sign in/i })).toBeInTheDocument();
-    expect(screen.getByLabelText(/email/i)).toBeDisabled();
-    expect(screen.getByLabelText(/password/i)).toBeDisabled();
-    expect(screen.getByRole('button', { name: /unavailable until day 3/i })).toBeDisabled();
+    expect(await screen.findByRole('heading', { name: /admin sign in/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/email/i)).toBeEnabled();
+    expect(screen.getByLabelText(/password/i)).toBeEnabled();
+    expect(screen.getByRole('button', { name: /sign in/i })).toBeEnabled();
     expect(screen.getByText(/SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED/i)).toBeInTheDocument();
+  });
+
+  it('rejects customer accounts from signing into the admin console', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+          meta: { requestId: 'req_1' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: {
+            user: {
+              id: '65a000000000000000000010',
+              name: 'Customer User',
+              email: 'customer@example.com',
+              role: 'customer',
+              isActive: true,
+              createdAt: '2026-12-22T00:00:00.000Z',
+              updatedAt: '2026-12-22T00:00:00.000Z',
+            },
+            accessToken: 'cust-token',
+            expiresInSeconds: 900,
+          },
+          meta: { requestId: 'req_2' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: { loggedOut: true },
+          meta: { requestId: 'req_3' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole('heading', { name: /admin sign in/i });
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'customer@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password123' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/administrator access is required/i);
+    });
+    expect(
+      screen.queryByRole('heading', { name: /operations dashboard/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('restores admin session on refresh and allows sign out without localStorage', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: {
+            user: {
+              id: '65a000000000000000000099',
+              name: 'SappBite Admin',
+              email: 'admin@sappbite.local',
+              role: 'admin',
+              isActive: true,
+              createdAt: '2026-12-22T00:00:00.000Z',
+              updatedAt: '2026-12-22T00:00:00.000Z',
+            },
+            accessToken: 'admin-memory-jwt',
+            expiresInSeconds: 900,
+          },
+          meta: { requestId: 'req_refresh' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: { loggedOut: true },
+          meta: { requestId: 'req_logout' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /operations dashboard/i }),
+    ).toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /sign out/i })[0]!);
+    expect(await screen.findByRole('heading', { name: /admin sign in/i })).toBeInTheDocument();
   });
 
   it('renders 404 card for unknown routes', () => {
     render(
-      <MemoryRouter initialEntries={['/dashboard']}>
+      <MemoryRouter initialEntries={['/unknown-admin-route']}>
         <App />
       </MemoryRouter>,
     );

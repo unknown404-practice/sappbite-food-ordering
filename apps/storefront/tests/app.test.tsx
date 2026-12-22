@@ -1,10 +1,37 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/App';
+import { setAccessToken } from '../src/lib/api-client';
 import { DEFAULT_API_BASE_URL, resolveApiBaseUrl } from '../src/lib/env';
 
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 describe('Storefront shell', () => {
+  beforeEach(() => {
+    setAccessToken(null);
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+          meta: { requestId: 'req_init' },
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('renders branding, primary navigation, and simulation notice on home route', () => {
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -71,5 +98,112 @@ describe('Storefront shell', () => {
     'not-a-url',
   ])('rejects invalid API base URL: %s', (rawValue) => {
     expect(() => resolveApiBaseUrl(rawValue)).toThrow('Invalid VITE_API_BASE_URL');
+  });
+
+  it('redirects unauthenticated /orders to /login after session check resolves', async () => {
+    render(
+      <MemoryRouter initialEntries={['/orders']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to sappbite/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/please sign in to access that page/i)).toBeInTheDocument();
+  });
+
+  it('restores authenticated customer session on refresh and allows logout without localStorage', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: {
+            user: {
+              id: '65a000000000000000000010',
+              name: 'Alice Customer',
+              email: 'alice@example.com',
+              role: 'customer',
+              isActive: true,
+              createdAt: '2026-12-22T00:00:00.000Z',
+              updatedAt: '2026-12-22T00:00:00.000Z',
+            },
+            accessToken: 'memory-only-jwt',
+            expiresInSeconds: 900,
+          },
+          meta: { requestId: 'req_refresh' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: { loggedOut: true },
+          meta: { requestId: 'req_logout' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/orders']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Orders' })).toBeInTheDocument();
+    expect(screen.getByText('Alice Customer')).toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
+    expect(
+      await screen.findByRole('heading', { name: /sign in to sappbite/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('validates registration fields and displays server login errors', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+          meta: { requestId: 'req_1' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' },
+          meta: { requestId: 'req_2' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/register']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole('heading', { name: /create your account/i });
+    fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: 'Bob' } });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'bob@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'weak' } });
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
+
+    expect(
+      await screen.findByText(/Password must be at least 8 characters\./i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('link', { name: /sign in/i })[0]!);
+    await screen.findByRole('heading', { name: /sign in to sappbite/i });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'bob@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'WrongPass123' } });
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Invalid email or password.');
+    });
   });
 });
