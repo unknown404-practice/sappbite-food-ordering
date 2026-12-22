@@ -32,6 +32,7 @@ export async function listPublicFoods(query: FoodListQuery): Promise<FoodListDat
       .sort({ category: 1, name: 1, _id: 1 })
       .skip(skip)
       .limit(query.pageSize)
+      .lean()
       .exec(),
     FoodModel.countDocuments(filter).exec(),
   ]);
@@ -56,7 +57,7 @@ export async function getPublicFoodById(id: string): Promise<FoodDto> {
     throw new AppError(400, 'INVALID_FOOD_ID', 'The provided food ID is not valid.');
   }
 
-  const food = await FoodModel.findOne({ _id: id, isActive: true }).exec();
+  const food = await FoodModel.findOne({ _id: id, isActive: true }).lean().exec();
   if (!food) {
     throw new AppError(404, 'FOOD_NOT_FOUND', 'Food item not found.');
   }

@@ -133,7 +133,7 @@ const orderStatusHistorySchema = new Schema<OrderStatusHistoryEntry>(
 const orderSchema = new Schema<OrderDocument>(
   {
     orderNumber: { type: String, required: true, unique: true, trim: true, maxlength: 40 },
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     items: {
       type: [orderItemSnapshotSchema],
       required: true,
@@ -150,7 +150,6 @@ const orderSchema = new Schema<OrderDocument>(
       required: true,
       enum: ORDER_STATUSES,
       default: 'PENDING_PAYMENT',
-      index: true,
     },
     paymentStatus: {
       type: String,

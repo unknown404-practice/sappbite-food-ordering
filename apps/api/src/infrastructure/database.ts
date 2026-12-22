@@ -17,24 +17,37 @@ const READY_STATE_MAP: Record<number, DatabaseReadiness> = {
 };
 
 let listenersAttached = false;
+let connectionLogger: Logger | undefined;
+let inFlightConnect: Promise<typeof mongoose> | null = null;
+let disconnectRequested = false;
 
-function attachConnectionListeners(logger?: Logger): void {
+function normalizePositiveInt(value: number | undefined, fallback: number, min: number): number {
+  if (value === undefined || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.max(min, Math.trunc(value));
+}
+
+function attachConnectionListeners(): void {
   if (listenersAttached) {
     return;
   }
   listenersAttached = true;
 
   mongoose.connection.on('connected', () => {
-    logger?.info({ database: mongoose.connection.name }, 'MongoDB connection established.');
+    connectionLogger?.info(
+      { database: mongoose.connection.name },
+      'MongoDB connection established.',
+    );
   });
 
   mongoose.connection.on('disconnected', () => {
-    logger?.warn('MongoDB connection disconnected.');
+    connectionLogger?.warn('MongoDB connection disconnected.');
   });
 
   mongoose.connection.on('error', (error: unknown) => {
     const message = error instanceof Error ? error.message : 'Unknown database error';
-    logger?.error({ errMessage: message }, 'MongoDB connection error.');
+    connectionLogger?.error({ errMessage: message }, 'MongoDB connection error.');
   });
 }
 
@@ -50,42 +63,72 @@ export async function connectDatabase(
   uri: string,
   options: ConnectDatabaseOptions = {},
 ): Promise<typeof mongoose> {
-  const maxAttempts = options.maxAttempts ?? 3;
-  const baseDelayMs = options.baseDelayMs ?? 500;
-  const serverSelectionTimeoutMS = options.serverSelectionTimeoutMS ?? 5_000;
+  const maxAttempts = normalizePositiveInt(options.maxAttempts, 3, 1);
+  const baseDelayMs = normalizePositiveInt(options.baseDelayMs, 500, 0);
+  const serverSelectionTimeoutMS = normalizePositiveInt(
+    options.serverSelectionTimeoutMS,
+    5_000,
+    100,
+  );
 
-  attachConnectionListeners(options.logger);
+  if (options.logger !== undefined) {
+    connectionLogger = options.logger;
+  }
+  attachConnectionListeners();
 
   if (mongoose.connection.readyState === mongoose.ConnectionStates.connected) {
     return mongoose;
   }
 
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      return await mongoose.connect(uri, {
-        serverSelectionTimeoutMS,
-        connectTimeoutMS: 10_000,
-        maxPoolSize: 10,
-      });
-    } catch (error) {
-      lastError = error;
-      const message = error instanceof Error ? error.message : 'Connection failed';
-      options.logger?.warn(
-        { attempt, maxAttempts, errMessage: message },
-        'MongoDB connection attempt failed.',
-      );
-      if (attempt < maxAttempts) {
-        const delayMs = baseDelayMs * 2 ** (attempt - 1);
-        await sleep(delayMs);
-      }
-    }
+  if (inFlightConnect) {
+    return inFlightConnect;
   }
 
-  throw lastError instanceof Error ? lastError : new Error('Failed to connect to MongoDB.');
+  disconnectRequested = false;
+
+  inFlightConnect = (async () => {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (disconnectRequested) {
+        throw new Error('MongoDB connection aborted due to disconnect.');
+      }
+      try {
+        return await mongoose.connect(uri, {
+          serverSelectionTimeoutMS,
+          connectTimeoutMS: 10_000,
+          maxPoolSize: 10,
+        });
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : 'Connection failed';
+        connectionLogger?.warn(
+          { attempt, maxAttempts, errMessage: message },
+          'MongoDB connection attempt failed.',
+        );
+        if (attempt < maxAttempts && !disconnectRequested) {
+          const delayMs = baseDelayMs * 2 ** (attempt - 1);
+          await sleep(delayMs);
+        }
+      }
+    }
+
+    if (disconnectRequested) {
+      throw new Error('MongoDB connection aborted due to disconnect.');
+    }
+
+    throw lastError instanceof Error ? lastError : new Error('Failed to connect to MongoDB.');
+  })().finally(() => {
+    inFlightConnect = null;
+  });
+
+  return inFlightConnect;
 }
 
 export async function disconnectDatabase(): Promise<void> {
+  disconnectRequested = true;
+  if (inFlightConnect) {
+    await inFlightConnect.catch(() => undefined);
+  }
   if (mongoose.connection.readyState === mongoose.ConnectionStates.disconnected) {
     return;
   }

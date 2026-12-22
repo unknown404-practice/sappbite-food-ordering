@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { bootstrapDotenv, loadEnv } from '../config/env.js';
 import { connectDatabase, disconnectDatabase } from '../infrastructure/database.js';
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
 }
 
 const isDirectExecution =
-  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (isDirectExecution) {
   main().catch((error: unknown) => {
