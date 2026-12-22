@@ -139,7 +139,7 @@ export function verifyAccessToken(
     throw unauthorized();
   }
 
-  if (iat > nowSeconds + CLOCK_SKEW_SECONDS || exp <= nowSeconds) {
+  if (iat > nowSeconds + CLOCK_SKEW_SECONDS || exp <= nowSeconds || exp <= iat) {
     throw unauthorized();
   }
 

@@ -1,5 +1,6 @@
 import {
   apiErrorResponseSchema,
+  authSessionResponseSchema,
   type ApiSuccessResponse,
   type AuthSessionData,
 } from '@sappbite/contracts';
@@ -22,6 +23,7 @@ export class ApiClientError extends Error {
 }
 
 let inMemoryAccessToken: string | null = null;
+let authEpoch = 0;
 let refreshInFlight: Promise<AuthSessionData | null> | null = null;
 
 export function getAccessToken(): string | null {
@@ -29,7 +31,13 @@ export function getAccessToken(): string | null {
 }
 
 export function setAccessToken(token: string | null): void {
+  authEpoch += 1;
+  refreshInFlight = null;
   inMemoryAccessToken = token;
+}
+
+function isValidAuthSessionPayload(raw: unknown): raw is ApiSuccessResponse<AuthSessionData> {
+  return authSessionResponseSchema.safeParse(raw).success;
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiClientError> {
@@ -59,7 +67,9 @@ export async function refreshAccessSession(): Promise<AuthSessionData | null> {
     return refreshInFlight;
   }
 
-  refreshInFlight = (async () => {
+  const startEpoch = authEpoch;
+  let currentRefresh: Promise<AuthSessionData | null> | null = null;
+  currentRefresh = (async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
@@ -70,22 +80,40 @@ export async function refreshAccessSession(): Promise<AuthSessionData | null> {
       });
 
       if (!response.ok) {
-        setAccessToken(null);
+        if (authEpoch === startEpoch) {
+          inMemoryAccessToken = null;
+        }
         return null;
       }
 
-      const payload = (await response.json()) as ApiSuccessResponse<AuthSessionData>;
-      setAccessToken(payload.data.accessToken);
+      const payload: unknown = await response.json();
+      if (!isValidAuthSessionPayload(payload)) {
+        if (authEpoch === startEpoch) {
+          inMemoryAccessToken = null;
+        }
+        return null;
+      }
+
+      if (authEpoch !== startEpoch) {
+        return null;
+      }
+
+      inMemoryAccessToken = payload.data.accessToken;
       return payload.data;
     } catch {
-      setAccessToken(null);
+      if (authEpoch === startEpoch) {
+        inMemoryAccessToken = null;
+      }
       return null;
     } finally {
-      refreshInFlight = null;
+      if (refreshInFlight === currentRefresh) {
+        refreshInFlight = null;
+      }
     }
   })();
 
-  return refreshInFlight;
+  refreshInFlight = currentRefresh;
+  return currentRefresh;
 }
 
 export interface ApiRequestOptions {

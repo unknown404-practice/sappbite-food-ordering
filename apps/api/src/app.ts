@@ -77,7 +77,7 @@ export function createApp(options: CreateAppOptions): Express {
   const authConfig =
     options.auth ??
     (() => {
-      if (options.environment !== 'test' && process.env['NODE_ENV'] !== 'test') {
+      if (options.environment !== 'test') {
         throw new Error('AuthTokenConfig is required in non-test environments.');
       }
       return TEST_FALLBACK_AUTH_CONFIG;

@@ -60,7 +60,13 @@ const envSchema = z
       .trim()
       .min(1, 'MONGODB_URI is required.')
       .regex(MONGODB_URI_PATTERN, 'MONGODB_URI must start with mongodb:// or mongodb+srv://.'),
-    JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters.'),
+    JWT_ACCESS_SECRET: z
+      .string()
+      .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters.')
+      .refine(
+        (value) => value.trim().length >= 32,
+        'JWT_ACCESS_SECRET must contain at least 32 non-whitespace characters.',
+      ),
     JWT_ISSUER: z.string().trim().min(1).default('sappbite-api'),
     JWT_AUDIENCE: z.string().trim().min(1).default('sappbite-clients'),
     JWT_ACCESS_TTL_SECONDS: z
@@ -75,7 +81,11 @@ const envSchema = z
       .default(900),
     REFRESH_TOKEN_SECRET: z
       .string()
-      .min(32, 'REFRESH_TOKEN_SECRET must be at least 32 characters.'),
+      .min(32, 'REFRESH_TOKEN_SECRET must be at least 32 characters.')
+      .refine(
+        (value) => value.trim().length >= 32,
+        'REFRESH_TOKEN_SECRET must contain at least 32 non-whitespace characters.',
+      ),
     REFRESH_TOKEN_TTL_DAYS: z
       .string()
       .trim()
@@ -109,6 +119,13 @@ const envSchema = z
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.JWT_ACCESS_SECRET === data.REFRESH_TOKEN_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REFRESH_TOKEN_SECRET'],
+        message: 'REFRESH_TOKEN_SECRET must be different from JWT_ACCESS_SECRET.',
+      });
+    }
     if (data.NODE_ENV === 'production' && data.PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION) {
       ctx.addIssue({
         code: 'custom',

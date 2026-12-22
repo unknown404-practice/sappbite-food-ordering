@@ -10,11 +10,22 @@ interface LocationState {
   reason?: string;
 }
 
+function hasControlChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function getSafeRedirectTarget(state: unknown): string {
   if (typeof state === 'object' && state !== null && 'from' in state) {
     const candidate = (state as LocationState).from;
     if (
       typeof candidate === 'string' &&
+      !hasControlChars(candidate) &&
       candidate.startsWith('/') &&
       !candidate.startsWith('//') &&
       !candidate.startsWith('/\\') &&

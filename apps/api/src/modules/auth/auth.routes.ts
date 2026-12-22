@@ -130,6 +130,7 @@ export interface CreateAuthRouterOptions {
     register?: number;
     login?: number;
     refresh?: number;
+    logout?: number;
   };
 }
 
@@ -153,6 +154,12 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     windowMs: 15 * 60 * 1000,
     maxRequests: options.rateLimitMax?.refresh ?? 60,
     keyPrefix: 'auth:refresh',
+  });
+
+  const logoutLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: options.rateLimitMax?.logout ?? 60,
+    keyPrefix: 'auth:logout',
   });
 
   router.post('/auth/register', registerLimiter, async (req, res) => {
@@ -221,7 +228,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     }
   });
 
-  router.post('/auth/logout', async (req, res) => {
+  router.post('/auth/logout', logoutLimiter, async (req, res) => {
     const refreshToken = getRefreshCookie(req);
     const data = await logoutUserSession(refreshToken, options.tokenConfig);
 

@@ -61,6 +61,16 @@ describe('Auth crypto primitives (Argon2id & HS256 JWT)', () => {
       verifyAccessToken(token, { ...TOKEN_CONFIG, issuer: 'other-issuer' }, now + 10),
     ).toThrow('Authentication token');
 
+    // exp <= iat rejected even if exp > now
+    const inverted = signAccessToken(
+      { sub: '65a000000000000000000001', role: 'customer' },
+      { ...TOKEN_CONFIG, accessTtlSeconds: 0 },
+      now + 100,
+    );
+    expect(() => verifyAccessToken(inverted.token, TOKEN_CONFIG, now + 90)).toThrow(
+      'Authentication token',
+    );
+
     // alg: none attack
     const [, payloadPart] = token.split('.');
     const noneHeader = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString(
