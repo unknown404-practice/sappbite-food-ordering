@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { bootstrapDotenv, loadEnv } from '../config/env.js';
 import { connectDatabase, disconnectDatabase } from '../infrastructure/database.js';
 import { createLogger } from '../infrastructure/logger.js';
-import { ensureModelIndexes, FoodModel } from '../models/index.js';
+import { FoodModel } from '../models/index.js';
 import { SEED_FOODS } from './seed-foods.data.js';
 
 export interface SeedResult {
@@ -12,7 +12,7 @@ export interface SeedResult {
 }
 
 export async function seedFoods(): Promise<SeedResult> {
-  await ensureModelIndexes();
+  await FoodModel.createIndexes();
 
   const operations = SEED_FOODS.map((food) => ({
     updateOne: {
