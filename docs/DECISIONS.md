@@ -87,3 +87,11 @@
 - **Context:** Long-lived tokens in `localStorage` are vulnerable to XSS exfiltration; unrotated refresh tokens allow silent session hijacking.
 - **Decision:** Issue short-lived (default 15m) HS256 access JWTs kept strictly in React memory on both `apps/storefront` and `apps/admin`, paired with an `HttpOnly`, `SameSite=Lax` (`Secure` in production), path-scoped (`/api/v1/auth`) opaque refresh cookie whose HMAC-SHA256 hash is stored in MongoDB `SessionModel`. Refresh rotates the session atomically and revokes all user sessions if reuse of a revoked token is detected.
 - **Consequences:** Page reloads restore sessions cleanly via `POST /api/v1/auth/refresh`, stolen refresh tokens are detected on reuse, and zero auth tokens are persisted in browser storage.
+
+## ADR-012: Secure Image Upload Pipeline, Re-Encoding, and Order Snapshot Preservation
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** Admin food management requires uploading dish photos. Trusting client-provided MIME types, extensions, or filenames risks XSS (via SVG/HTML), path traversal, polyglot payloads, and broken historical order snapshots when food items are edited or deleted.
+- **Decision:** Buffer single-file uploads in memory via `multer@2.5.0` with strict `MAX_UPLOAD_BYTES` limits, validate file signatures (magic bytes) for JPEG, PNG, and WebP only, decode and re-encode with `sharp@0.35.6` (`limitInputPixels: 25_000_000`, `animated: false`, EXIF stripped, bounded `1200×1200` WebP), write to `UPLOAD_DIR` (outside `src/`) using server-generated `food-<uuid>.webp` keys with path-containment checks, and serve via `GET /api/v1/uploads/foods/:imageKey` with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, and `Cross-Origin-Resource-Policy: cross-origin`. Deleting or updating a food item never removes an image referenced by `OrderModel` snapshots, and foods referenced by orders are soft-archived (`isActive: false`, `isAvailable: false`) instead of hard-deleted.
+- **Consequences:** Spoofed SVGs/executables and oversized/traversal requests are rejected deterministically, and historical order snapshots remain intact across catalog edits.

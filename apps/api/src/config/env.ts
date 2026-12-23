@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { isIP } from 'node:net';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PAYMENT_SCENARIOS } from '@sappbite/contracts';
 import dotenv from 'dotenv';
@@ -108,6 +108,22 @@ const envSchema = z
       .trim()
       .refine(isValidOrigin, 'ADMIN_ORIGIN must be a valid http(s) origin.')
       .default('http://localhost:5175'),
+    UPLOAD_DIR: z
+      .string()
+      .trim()
+      .min(1, 'UPLOAD_DIR must not be empty.')
+      .refine((value) => !value.includes('\0'), 'UPLOAD_DIR must not contain null bytes.')
+      .default('uploads'),
+    MAX_UPLOAD_BYTES: z
+      .string()
+      .trim()
+      .regex(BASE_10_POSITIVE_INT_PATTERN, 'MAX_UPLOAD_BYTES must be a positive integer.')
+      .transform((value) => Number.parseInt(value, 10))
+      .refine(
+        (value) => value >= 1024 && value <= 20_971_520,
+        'MAX_UPLOAD_BYTES must be between 1024 and 20971520 bytes.',
+      )
+      .default(5_242_880),
     PAYMENT_SIMULATOR_ENABLED: z
       .string()
       .trim()
@@ -140,6 +156,15 @@ const envSchema = z
   }));
 
 export type RuntimeEnv = z.infer<typeof envSchema>;
+
+export function resolveUploadDir(uploadDir: string): string {
+  if (isAbsolute(uploadDir)) {
+    return resolve(uploadDir);
+  }
+  const currentDir = dirname(fileURLToPath(import.meta.url));
+  const apiPackageRoot = resolve(currentDir, '../..');
+  return resolve(apiPackageRoot, uploadDir);
+}
 
 let envBootstrapped = false;
 
@@ -176,6 +201,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): RuntimeEnv {
     SEED_ADMIN_PASSWORD: source['SEED_ADMIN_PASSWORD'],
     STOREFRONT_ORIGIN: source['STOREFRONT_ORIGIN'],
     ADMIN_ORIGIN: source['ADMIN_ORIGIN'],
+    UPLOAD_DIR: source['UPLOAD_DIR'],
+    MAX_UPLOAD_BYTES: source['MAX_UPLOAD_BYTES'],
     PAYMENT_SIMULATOR_ENABLED: source['PAYMENT_SIMULATOR_ENABLED'],
     PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION:
       source['PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION'],

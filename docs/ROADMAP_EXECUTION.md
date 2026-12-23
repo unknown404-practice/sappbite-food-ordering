@@ -122,12 +122,21 @@ Date: `2026-12-22` (branch: `feat/day-03-auth`)
 
 ## Day 4 — Food catalog management, uploads, and admin workspace
 
-| Task ID    | Description                                                                  | Status    | Evidence / Notes |
-| ---------- | ---------------------------------------------------------------------------- | --------- | ---------------- |
-| `TASK-4.1` | Admin food management APIs                                                   | `PENDING` |                  |
-| `TASK-4.2` | Secure image upload pipeline (Multer, signature check, Sharp, UUID keys)     | `PENDING` |                  |
-| `TASK-4.3` | Admin UI: food management and dashboard                                      | `PENDING` |                  |
-| `TASK-4.4` | Catalog presentation consistency (`formatINR`, shared categories, fallbacks) | `PENDING` |                  |
+| Task ID    | Description                                                                  | Status     | Evidence / Notes                                                                                                                                 |
+| ---------- | ---------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TASK-4.1` | Admin food management APIs                                                   | `COMPLETE` | `/api/v1/admin/foods` CRUD, `/availability`, `/dashboard`, admin RBAC, integer paise, unique slugs, soft-archive when referenced by orders       |
+| `TASK-4.2` | Secure image upload pipeline (Multer, signature check, Sharp, UUID keys)     | `COMPLETE` | `POST /api/v1/admin/uploads/food-image` + `GET /api/v1/uploads/foods/:imageKey`, magic bytes + Sharp WebP re-encode, `UPLOAD_DIR` outside `src/` |
+| `TASK-4.3` | Admin UI: food management and dashboard                                      | `COMPLETE` | Responsive admin nav, real dashboard summary cards, food table with filters/pagination, create/edit modal with upload preview, archive dialog    |
+| `TASK-4.4` | Catalog presentation consistency (`formatINR`, shared categories, fallbacks) | `COMPLETE` | Shared `formatINR` & `resolveFoodImageUrl` in `@sappbite/contracts`, `FoodImage` & `FoodCard` with `aspect-ratio: 4/3` & error fallbacks         |
+
+### Day 4 Verification Evidence
+
+Date: `2026-12-23` (branch: `feat/day-04-catalog-admin`)
+
+- **`format:check`, `lint`, `typecheck`, `test`, `build`:** All passed cleanly.
+- **API integration & security tests (`mongodb-memory-server` 8.0.4 + Supertest + Sharp):** Verified `401`/`403` RBAC on all admin food/upload/dashboard routes, PNG/JPEG upload & WebP re-encoding with UUID keys, SVG/executable spoofing rejection (`400`), corrupt image rejection (`400`), oversized payload rejection (`413`), path-traversal rejection (`400`), duplicate slug `409`, availability toggle & archived-food guard (`409`), order-referenced soft-archive preserving snapshots & image files, unreferenced hard-delete cleanup, and real dashboard summary counts.
+- **Frontend component tests (`@sappbite/admin` & `@sappbite/storefront`):** Verified real dashboard cards + retry, food table/availability toggle/upload/create/archive dialog, `parseRupeesToPaise`, `formatINR`, `FoodImage` fallback on error, and `FoodCard` fixed-dimension layout.
+- **Architecture deliverable:** Added `ADR-012` in `docs/DECISIONS.md` and updated `docs/TECH_STACK.md`.
 
 ## Day 5 — Customer storefront, menu discovery, and cart experience
 

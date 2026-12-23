@@ -287,3 +287,168 @@ export type LogoutData = z.infer<typeof logoutDataSchema>;
 export const authSessionResponseSchema = apiSuccessSchema(authSessionDataSchema);
 export const authMeResponseSchema = apiSuccessSchema(authMeDataSchema);
 export const logoutResponseSchema = apiSuccessSchema(logoutDataSchema);
+
+export const ALLOWED_FOOD_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type AllowedFoodImageMimeType = (typeof ALLOWED_FOOD_IMAGE_MIME_TYPES)[number];
+
+export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SAFE_IMAGE_KEY_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$/;
+
+export function isSafeImageKey(value: string): boolean {
+  return SAFE_IMAGE_KEY_PATTERN.test(value) && !value.includes('..');
+}
+
+export function slugifyFoodName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 140);
+}
+
+export const foodImageKeySchema = z
+  .string()
+  .trim()
+  .min(1, 'Image key is required.')
+  .max(255, 'Image key must be at most 255 characters.')
+  .refine(isSafeImageKey, 'Image key contains invalid characters.');
+
+export const foodSlugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(2, 'Slug must be at least 2 characters.')
+  .max(140, 'Slug must be at most 140 characters.')
+  .regex(SLUG_PATTERN, 'Slug may only contain lowercase letters, numbers, and single hyphens.');
+
+export const createFoodRequestSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Name must be at least 2 characters.')
+      .max(120, 'Name must be at most 120 characters.'),
+    slug: foodSlugSchema.optional(),
+    description: z
+      .string()
+      .trim()
+      .min(5, 'Description must be at least 5 characters.')
+      .max(600, 'Description must be at most 600 characters.'),
+    pricePaise: z
+      .number()
+      .int('Price must be an integer number of paise.')
+      .min(100, 'Price must be at least 100 paise (₹1.00).')
+      .max(10_000_000, 'Price must be at most 10,000,000 paise (₹1,00,000.00).'),
+    category: foodCategorySchema,
+    imageKey: foodImageKeySchema,
+    isAvailable: z.boolean().default(true),
+  })
+  .strict();
+
+export type CreateFoodRequest = z.infer<typeof createFoodRequestSchema>;
+
+export const updateFoodRequestSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Name must be at least 2 characters.')
+      .max(120, 'Name must be at most 120 characters.')
+      .optional(),
+    slug: foodSlugSchema.optional(),
+    description: z
+      .string()
+      .trim()
+      .min(5, 'Description must be at least 5 characters.')
+      .max(600, 'Description must be at most 600 characters.')
+      .optional(),
+    pricePaise: z
+      .number()
+      .int('Price must be an integer number of paise.')
+      .min(100, 'Price must be at least 100 paise (₹1.00).')
+      .max(10_000_000, 'Price must be at most 10,000,000 paise (₹1,00,000.00).')
+      .optional(),
+    category: foodCategorySchema.optional(),
+    imageKey: foodImageKeySchema.optional(),
+    isAvailable: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update a food item.',
+  });
+
+export type UpdateFoodRequest = z.infer<typeof updateFoodRequestSchema>;
+
+export const updateFoodAvailabilityRequestSchema = z
+  .object({
+    isAvailable: z.boolean(),
+  })
+  .strict();
+
+export type UpdateFoodAvailabilityRequest = z.infer<typeof updateFoodAvailabilityRequestSchema>;
+
+export const adminFoodListQuerySchema = foodListQuerySchema.extend({
+  active: z.enum(['all', 'true', 'false']).default('all'),
+});
+
+export type AdminFoodListQuery = z.infer<typeof adminFoodListQuerySchema>;
+
+export const deleteFoodDataSchema = z.object({
+  action: z.enum(['archived', 'deleted']),
+  food: foodDtoSchema,
+});
+
+export type DeleteFoodData = z.infer<typeof deleteFoodDataSchema>;
+export const deleteFoodResponseSchema = apiSuccessSchema(deleteFoodDataSchema);
+
+export const uploadedFoodImageDataSchema = z.object({
+  imageKey: foodImageKeySchema,
+  imageUrl: z.string().min(1),
+  mimeType: z.literal('image/webp'),
+  sizeBytes: z.number().int().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+
+export type UploadedFoodImageData = z.infer<typeof uploadedFoodImageDataSchema>;
+export const uploadedFoodImageResponseSchema = apiSuccessSchema(uploadedFoodImageDataSchema);
+
+export const adminDashboardSummarySchema = z.object({
+  totalFoods: z.number().int().nonnegative(),
+  availableFoods: z.number().int().nonnegative(),
+  unavailableFoods: z.number().int().nonnegative(),
+  archivedFoods: z.number().int().nonnegative(),
+  categoryCount: z.number().int().nonnegative(),
+  totalOrders: z.number().int().nonnegative(),
+  pendingOrders: z.number().int().nonnegative(),
+  totalSimulatedRevenuePaise: z.number().int().nonnegative(),
+  totalCustomers: z.number().int().nonnegative(),
+  paymentMode: z.literal(PAYMENT_MODE),
+});
+
+export type AdminDashboardSummary = z.infer<typeof adminDashboardSummarySchema>;
+export const adminDashboardSummaryResponseSchema = apiSuccessSchema(adminDashboardSummarySchema);
+
+const inrFormatter = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatINR(pricePaise: number): string {
+  if (!Number.isSafeInteger(pricePaise)) {
+    throw new RangeError('pricePaise must be a safe integer.');
+  }
+  return inrFormatter.format(pricePaise / 100);
+}
+
+export function resolveFoodImageUrl(imageKey: string, apiBaseUrl: string): string {
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, '');
+  if (!isSafeImageKey(imageKey)) {
+    return '';
+  }
+  return `${normalizedBase}/uploads/foods/${encodeURIComponent(imageKey)}`;
+}

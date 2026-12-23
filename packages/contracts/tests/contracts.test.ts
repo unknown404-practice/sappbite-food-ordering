@@ -1,21 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
+  adminDashboardSummaryResponseSchema,
+  adminFoodListQuerySchema,
   apiErrorResponseSchema,
   authMeResponseSchema,
   authSessionResponseSchema,
+  createFoodRequestSchema,
+  deleteFoodResponseSchema,
   FOOD_CATEGORIES,
   foodDetailResponseSchema,
   foodListQuerySchema,
   foodListResponseSchema,
+  formatINR,
   healthResponseSchema,
+  isSafeImageKey,
   loginRequestSchema,
   logoutResponseSchema,
   normalizeEmail,
   PAYMENT_MODE,
   readinessResponseSchema,
   registerRequestSchema,
+  resolveFoodImageUrl,
   SIMULATION_NOTICE,
   SIMULATION_PROVIDER,
+  slugifyFoodName,
+  updateFoodAvailabilityRequestSchema,
+  updateFoodRequestSchema,
+  uploadedFoodImageResponseSchema,
 } from '../src/index.js';
 
 describe('@sappbite/contracts', () => {
@@ -273,6 +284,130 @@ describe('@sappbite/contracts', () => {
         success: true,
         data: { loggedOut: true },
         meta: { requestId: 'req_auth_3' },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('formats INR paise integers consistently and rejects non-integers', () => {
+    expect(formatINR(0)).toBe('₹0.00');
+    expect(formatINR(21900)).toBe('₹219.00');
+    expect(formatINR(19950)).toBe('₹199.50');
+    expect(formatINR(12345678)).toBe('₹1,23,456.78');
+    expect(() => formatINR(19.99)).toThrow(RangeError);
+    expect(() => formatINR(Number.NaN)).toThrow(RangeError);
+  });
+
+  it('validates safe image keys, food image URLs, and slugification', () => {
+    expect(isSafeImageKey('food-550e8400-e29b-41d4-a716-446655440000.webp')).toBe(true);
+    expect(isSafeImageKey('salad-greek-garden')).toBe(true);
+    expect(isSafeImageKey('../etc/passwd')).toBe(false);
+    expect(isSafeImageKey('dir/file.webp')).toBe(false);
+    expect(isSafeImageKey('foo..bar.webp')).toBe(false);
+
+    expect(resolveFoodImageUrl('food-abc.webp', 'http://localhost:4001/api/v1/')).toBe(
+      'http://localhost:4001/api/v1/uploads/foods/food-abc.webp',
+    );
+    expect(resolveFoodImageUrl('../secret.png', 'http://localhost:4001/api/v1')).toBe('');
+
+    expect(slugifyFoodName('  Peri Peri Paneer Roll!  ')).toBe('peri-peri-paneer-roll');
+  });
+
+  it('validates admin food create, update, availability, query, upload, and dashboard schemas', () => {
+    const createOk = createFoodRequestSchema.safeParse({
+      name: 'Smoked Paneer Wrap',
+      description: 'Charred cottage cheese with mint chutney in flaky wrap.',
+      pricePaise: 24900,
+      category: 'Rolls',
+      imageKey: 'food-123.webp',
+    });
+    expect(createOk.success).toBe(true);
+    if (createOk.success) {
+      expect(createOk.data.isAvailable).toBe(true);
+    }
+
+    expect(
+      createFoodRequestSchema.safeParse({
+        name: 'Bad Price',
+        description: 'Should reject fractional paise.',
+        pricePaise: 249.5,
+        category: 'Rolls',
+        imageKey: 'food-123.webp',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createFoodRequestSchema.safeParse({
+        name: 'Bad Category',
+        description: 'Should reject unknown category.',
+        pricePaise: 24900,
+        category: 'Pizza',
+        imageKey: 'food-123.webp',
+      }).success,
+    ).toBe(false);
+
+    expect(updateFoodRequestSchema.safeParse({}).success).toBe(false);
+    expect(updateFoodRequestSchema.safeParse({ pricePaise: 25900 }).success).toBe(true);
+    expect(updateFoodAvailabilityRequestSchema.safeParse({ isAvailable: false }).success).toBe(
+      true,
+    );
+
+    const adminQuery = adminFoodListQuerySchema.parse({});
+    expect(adminQuery.active).toBe('all');
+
+    expect(
+      uploadedFoodImageResponseSchema.safeParse({
+        success: true,
+        data: {
+          imageKey: 'food-123.webp',
+          imageUrl: '/api/v1/uploads/foods/food-123.webp',
+          mimeType: 'image/webp',
+          sizeBytes: 4096,
+          width: 640,
+          height: 480,
+        },
+        meta: { requestId: 'req_up_1' },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      deleteFoodResponseSchema.safeParse({
+        success: true,
+        data: {
+          action: 'archived',
+          food: {
+            id: '65f0c1a9c4b0e1234567890a',
+            name: 'Smoked Paneer Wrap',
+            slug: 'smoked-paneer-wrap',
+            description: 'Charred cottage cheese with mint chutney in flaky wrap.',
+            pricePaise: 24900,
+            category: 'Rolls',
+            imageKey: 'food-123.webp',
+            isAvailable: false,
+            isActive: false,
+            createdAt: '2026-12-23T00:00:00.000Z',
+            updatedAt: '2026-12-23T00:00:00.000Z',
+          },
+        },
+        meta: { requestId: 'req_del_1' },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      adminDashboardSummaryResponseSchema.safeParse({
+        success: true,
+        data: {
+          totalFoods: 32,
+          availableFoods: 30,
+          unavailableFoods: 2,
+          archivedFoods: 1,
+          categoryCount: 8,
+          totalOrders: 0,
+          pendingOrders: 0,
+          totalSimulatedRevenuePaise: 0,
+          totalCustomers: 3,
+          paymentMode: 'SIMULATION_ONLY',
+        },
+        meta: { requestId: 'req_dash_1' },
       }).success,
     ).toBe(true);
   });
