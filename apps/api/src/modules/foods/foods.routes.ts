@@ -5,39 +5,22 @@ import {
   type FoodListData,
 } from '@sappbite/contracts';
 import { Router } from 'express';
-import { AppError } from '../../middleware/error-handler.js';
+import { parseWithSchema } from '../../lib/validation.js';
 import { getRequestId } from '../../middleware/request-id.js';
 import { getPublicFoodById, listPublicFoods } from './foods.service.js';
-
-function formatZodFieldErrors(issues: readonly { path: PropertyKey[]; message: string }[]) {
-  const fields: Record<string, string[]> = {};
-  for (const issue of issues) {
-    const key = issue.path.length > 0 ? issue.path.map(String).join('.') : 'query';
-    const existing = fields[key];
-    if (existing) {
-      existing.push(issue.message);
-    } else {
-      fields[key] = [issue.message];
-    }
-  }
-  return fields;
-}
 
 export function createFoodsRouter(): Router {
   const router = Router();
 
   router.get('/foods', async (req, res) => {
-    const parsed = foodListQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      throw new AppError(
-        400,
-        'VALIDATION_ERROR',
-        'Please check the food query parameters.',
-        formatZodFieldErrors(parsed.error.issues),
-      );
-    }
+    const query = parseWithSchema(
+      foodListQuerySchema,
+      req.query,
+      'Please check the food query parameters.',
+      'query',
+    );
 
-    const data = await listPublicFoods(parsed.data);
+    const data = await listPublicFoods(query);
     const requestId = getRequestId(res.locals);
     const payload: ApiSuccessResponse<FoodListData> = {
       success: true,

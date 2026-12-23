@@ -28,6 +28,10 @@ export interface AuthSessionResult extends AuthSessionData {
   refreshExpiresAt: Date;
 }
 
+const ACTIVE_SESSION_FILTER = {
+  $or: [{ revokedAt: { $exists: false } }, { revokedAt: null }],
+};
+
 interface LeanUserRecord extends UserDocument {
   _id: Types.ObjectId;
 }
@@ -164,7 +168,7 @@ export async function refreshUserSession(
 
   if (existingSession.revokedAt) {
     await SessionModel.updateMany(
-      { userId: existingSession.userId, revokedAt: { $exists: false } },
+      { userId: existingSession.userId, ...ACTIVE_SESSION_FILTER },
       { $set: { revokedAt: new Date() } },
     );
     throw new AppError(401, 'SESSION_REVOKED', 'Session was revoked. Please sign in again.');
@@ -173,7 +177,7 @@ export async function refreshUserSession(
   const now = new Date();
   if (existingSession.expiresAt.getTime() <= now.getTime()) {
     await SessionModel.updateOne(
-      { _id: existingSession._id, revokedAt: { $exists: false } },
+      { _id: existingSession._id, ...ACTIVE_SESSION_FILTER },
       { $set: { revokedAt: now } },
     );
     throw new AppError(401, 'SESSION_EXPIRED', 'Session expired. Please sign in again.');
@@ -182,7 +186,7 @@ export async function refreshUserSession(
   const user = await UserModel.findById(existingSession.userId).lean();
   if (!user || !user.isActive) {
     await SessionModel.updateOne(
-      { _id: existingSession._id, revokedAt: { $exists: false } },
+      { _id: existingSession._id, ...ACTIVE_SESSION_FILTER },
       { $set: { revokedAt: now } },
     );
     throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
@@ -201,7 +205,7 @@ export async function refreshUserSession(
   });
 
   const rotated = await SessionModel.findOneAndUpdate(
-    { _id: existingSession._id, revokedAt: { $exists: false } },
+    { _id: existingSession._id, ...ACTIVE_SESSION_FILTER },
     { $set: { revokedAt: now, replacedBySessionId: replacementSession._id } },
     { returnDocument: 'before' },
   ).lean();
@@ -209,7 +213,7 @@ export async function refreshUserSession(
   if (!rotated) {
     await SessionModel.deleteOne({ _id: replacementSession._id });
     await SessionModel.updateMany(
-      { userId: existingSession.userId, revokedAt: { $exists: false } },
+      { userId: existingSession.userId, ...ACTIVE_SESSION_FILTER },
       { $set: { revokedAt: new Date() } },
     );
     throw new AppError(401, 'SESSION_REVOKED', 'Session was revoked. Please sign in again.');
@@ -236,7 +240,7 @@ export async function logoutUserSession(
   if (refreshToken) {
     const refreshTokenHash = hashRefreshToken(refreshToken, tokenConfig.refreshSecret);
     await SessionModel.updateOne(
-      { refreshTokenHash, revokedAt: { $exists: false } },
+      { refreshTokenHash, ...ACTIVE_SESSION_FILTER },
       { $set: { revokedAt: new Date() } },
     );
   }

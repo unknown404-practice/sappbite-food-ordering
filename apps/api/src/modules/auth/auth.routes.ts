@@ -8,9 +8,8 @@ import {
   type LogoutData,
 } from '@sappbite/contracts';
 import { Router, type CookieOptions, type Request, type Response } from 'express';
-import type { z } from 'zod';
+import { parseWithSchema } from '../../lib/validation.js';
 import { createRequireAuth, getAuthContext } from '../../middleware/auth.js';
-import { AppError } from '../../middleware/error-handler.js';
 import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getRequestId } from '../../middleware/request-id.js';
 import {
@@ -51,7 +50,11 @@ function parseCookieHeader(cookieHeader: string | undefined): Record<string, str
 }
 
 function getRefreshCookie(req: Request): string | undefined {
-  return parseCookieHeader(req.headers.cookie)[REFRESH_COOKIE_NAME];
+  const token = parseCookieHeader(req.headers.cookie)[REFRESH_COOKIE_NAME];
+  if (!token || token.length > 512) {
+    return undefined;
+  }
+  return token;
 }
 
 function getRefreshCookieOptions(
@@ -85,33 +88,6 @@ function clearRefreshCookie(
   environment: 'development' | 'test' | 'production',
 ): void {
   res.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOptions(environment));
-}
-
-function formatZodIssues(issues: readonly z.core.$ZodIssue[]): Record<string, string[]> {
-  const fields: Record<string, string[]> = {};
-  for (const issue of issues) {
-    const key = issue.path.length > 0 ? issue.path.map(String).join('.') : 'body';
-    const existing = fields[key];
-    if (existing) {
-      existing.push(issue.message);
-    } else {
-      fields[key] = [issue.message];
-    }
-  }
-  return fields;
-}
-
-function parseBody<TSchema extends z.ZodType>(schema: TSchema, body: unknown): z.infer<TSchema> {
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    throw new AppError(
-      400,
-      'VALIDATION_ERROR',
-      'Please check the submitted fields.',
-      formatZodIssues(parsed.error.issues),
-    );
-  }
-  return parsed.data;
 }
 
 function getClientMetadata(req: Request): SessionClientMetadata {
@@ -163,7 +139,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/register', registerLimiter, async (req, res) => {
-    const input = parseBody(registerRequestSchema, req.body);
+    const input = parseWithSchema(
+      registerRequestSchema,
+      req.body,
+      'Please check the submitted fields.',
+    );
     const result = await registerCustomer(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt, options.environment);
@@ -182,7 +162,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/login', loginLimiter, async (req, res) => {
-    const input = parseBody(loginRequestSchema, req.body);
+    const input = parseWithSchema(
+      loginRequestSchema,
+      req.body,
+      'Please check the submitted fields.',
+    );
     const result = await loginUser(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt, options.environment);

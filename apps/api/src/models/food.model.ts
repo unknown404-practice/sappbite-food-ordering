@@ -54,6 +54,7 @@ const foodSchema = new Schema<FoodDocument>(
 );
 
 foodSchema.index({ isActive: 1, category: 1, isAvailable: 1, name: 1 });
+foodSchema.index({ isActive: -1, createdAt: -1, _id: -1 });
 
 export const FoodModel = model<FoodDocument>('Food', foodSchema);
 

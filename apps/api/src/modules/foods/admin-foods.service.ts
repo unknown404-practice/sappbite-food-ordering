@@ -11,14 +11,11 @@ import {
   type UpdateFoodRequest,
 } from '@sappbite/contracts';
 import { Types } from 'mongoose';
+import { escapeRegex } from '../../lib/validation.js';
 import { AppError } from '../../middleware/error-handler.js';
 import { toFoodDto } from '../../models/food.model.js';
 import { FoodModel, OrderModel, UserModel } from '../../models/index.js';
 import { removeUploadedFoodImageIfExists } from '../uploads/uploads.service.js';
-
-function escapeRegex(input: string): string {
-  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function isMongoDuplicateKeyError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) {
@@ -253,10 +250,12 @@ export async function deleteOrArchiveAdminFood(
     };
   }
 
-  const dto = toFoodDto(food);
-  const oldImageKey = food.imageKey;
-  await FoodModel.deleteOne({ _id: food._id }).exec();
-  await cleanupOrphanedImage(uploadDir, oldImageKey);
+  const deleted = await FoodModel.findOneAndDelete({ _id: food._id }).exec();
+  if (!deleted) {
+    throw new AppError(404, 'FOOD_NOT_FOUND', 'Food item not found.');
+  }
+  const dto = toFoodDto(deleted);
+  await cleanupOrphanedImage(uploadDir, deleted.imageKey);
 
   return {
     action: 'deleted',
@@ -264,47 +263,111 @@ export async function deleteOrArchiveAdminFood(
   };
 }
 
+interface FoodStatsFacetResult {
+  counts: Array<{
+    totalFoods: number;
+    availableFoods: number;
+    unavailableFoods: number;
+    archivedFoods: number;
+  }>;
+  categories: Array<{ _id: string }>;
+}
+
+interface OrderStatsFacetResult {
+  summary: Array<{
+    totalOrders: number;
+    pendingOrders: number;
+    totalSimulatedRevenuePaise: number;
+  }>;
+}
+
 export async function getAdminDashboardSummary(): Promise<AdminDashboardSummary> {
-  const [
-    totalFoods,
-    availableFoods,
-    unavailableFoods,
-    archivedFoods,
-    activeCategories,
-    totalOrders,
-    pendingOrders,
-    revenueResult,
-    totalCustomers,
-  ] = await Promise.all([
-    FoodModel.countDocuments({ isActive: true }).exec(),
-    FoodModel.countDocuments({ isActive: true, isAvailable: true }).exec(),
-    FoodModel.countDocuments({ isActive: true, isAvailable: false }).exec(),
-    FoodModel.countDocuments({ isActive: false }).exec(),
-    FoodModel.distinct('category', { isActive: true }).exec(),
-    OrderModel.countDocuments({}).exec(),
-    OrderModel.countDocuments({
-      orderStatus: {
-        $in: ['PENDING_PAYMENT', 'CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY'],
+  const [foodStats, orderStats, totalCustomers] = await Promise.all([
+    FoodModel.aggregate<FoodStatsFacetResult>([
+      {
+        $facet: {
+          counts: [
+            {
+              $group: {
+                _id: null,
+                totalFoods: { $sum: { $cond: ['$isActive', 1, 0] } },
+                availableFoods: {
+                  $sum: {
+                    $cond: [{ $and: ['$isActive', '$isAvailable'] }, 1, 0],
+                  },
+                },
+                unavailableFoods: {
+                  $sum: {
+                    $cond: [{ $and: ['$isActive', { $not: '$isAvailable' }] }, 1, 0],
+                  },
+                },
+                archivedFoods: { $sum: { $cond: ['$isActive', 0, 1] } },
+              },
+            },
+          ],
+          categories: [{ $match: { isActive: true } }, { $group: { _id: '$category' } }],
+        },
       },
-    }).exec(),
-    OrderModel.aggregate<{ total: number }>([
-      { $match: { paymentStatus: 'SIMULATED_SUCCEEDED' } },
-      { $group: { _id: null, total: { $sum: '$pricing.totalPaise' } } },
+    ]).exec(),
+    OrderModel.aggregate<OrderStatsFacetResult>([
+      {
+        $facet: {
+          summary: [
+            {
+              $group: {
+                _id: null,
+                totalOrders: { $sum: 1 },
+                pendingOrders: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $in: [
+                          '$orderStatus',
+                          [
+                            'PENDING_PAYMENT',
+                            'CONFIRMED',
+                            'PREPARING',
+                            'READY',
+                            'OUT_FOR_DELIVERY',
+                          ],
+                        ],
+                      },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                totalSimulatedRevenuePaise: {
+                  $sum: {
+                    $cond: [
+                      { $eq: ['$paymentStatus', 'SIMULATED_SUCCEEDED'] },
+                      '$pricing.totalPaise',
+                      0,
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
     ]).exec(),
     UserModel.countDocuments({ role: 'customer', isActive: true }).exec(),
   ]);
 
-  const totalSimulatedRevenuePaise = revenueResult[0]?.total ?? 0;
+  const counts = foodStats[0]?.counts[0];
+  const categories = foodStats[0]?.categories ?? [];
+  const orders = orderStats[0]?.summary[0];
 
   return {
-    totalFoods,
-    availableFoods,
-    unavailableFoods,
-    archivedFoods,
-    categoryCount: activeCategories.length,
-    totalOrders,
-    pendingOrders,
-    totalSimulatedRevenuePaise,
+    totalFoods: counts?.totalFoods ?? 0,
+    availableFoods: counts?.availableFoods ?? 0,
+    unavailableFoods: counts?.unavailableFoods ?? 0,
+    archivedFoods: counts?.archivedFoods ?? 0,
+    categoryCount: categories.length,
+    totalOrders: orders?.totalOrders ?? 0,
+    pendingOrders: orders?.pendingOrders ?? 0,
+    totalSimulatedRevenuePaise: orders?.totalSimulatedRevenuePaise ?? 0,
     totalCustomers,
     paymentMode: PAYMENT_MODE,
   };

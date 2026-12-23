@@ -1,11 +1,8 @@
 import type { FoodDto, FoodListData, FoodListQuery } from '@sappbite/contracts';
 import { Types } from 'mongoose';
+import { escapeRegex } from '../../lib/validation.js';
 import { AppError } from '../../middleware/error-handler.js';
 import { FoodModel, toFoodDto } from '../../models/food.model.js';
-
-function escapeRegex(input: string): string {
-  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 export async function listPublicFoods(query: FoodListQuery): Promise<FoodListData> {
   const filter: Record<string, unknown> = {

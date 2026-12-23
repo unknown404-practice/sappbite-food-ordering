@@ -1,6 +1,8 @@
 import {
   ALLOWED_FOOD_IMAGE_MIME_TYPES,
   FOOD_CATEGORIES,
+  isSafeImageKey,
+  SLUG_PATTERN,
   slugifyFoodName,
   type FoodCategory,
   type FoodDto,
@@ -124,25 +126,26 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
     const trimmedName = name.trim();
     const trimmedSlug = slug.trim().toLowerCase();
     const trimmedDesc = description.trim();
+    const trimmedImageKey = imageKey.trim();
     const parsedPaise = parseRupeesToPaise(priceRupees);
 
-    if (trimmedName.length < 2) {
-      nextFieldErrors['name'] = ['Name must be at least 2 characters.'];
+    if (trimmedName.length < 2 || trimmedName.length > 120) {
+      nextFieldErrors['name'] = ['Name must be between 2 and 120 characters.'];
     }
-    if (trimmedSlug.length < 2 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmedSlug)) {
+    if (trimmedSlug.length < 2 || trimmedSlug.length > 140 || !SLUG_PATTERN.test(trimmedSlug)) {
       nextFieldErrors['slug'] = ['Slug must use lowercase letters, numbers, and hyphens.'];
     }
-    if (trimmedDesc.length < 5) {
-      nextFieldErrors['description'] = ['Description must be at least 5 characters.'];
+    if (trimmedDesc.length < 5 || trimmedDesc.length > 600) {
+      nextFieldErrors['description'] = ['Description must be between 5 and 600 characters.'];
     }
     if (parsedPaise === null) {
       nextFieldErrors['pricePaise'] = ['Enter a valid INR price (₹1.00 to ₹1,00,000.00).'];
     }
-    if (!imageKey.trim()) {
+    if (!trimmedImageKey || !isSafeImageKey(trimmedImageKey)) {
       nextFieldErrors['imageKey'] = ['Please upload a food image or provide a valid image key.'];
     }
 
-    if (Object.keys(nextFieldErrors).length > 0) {
+    if (parsedPaise === null || Object.keys(nextFieldErrors).length > 0) {
       setFieldErrors(nextFieldErrors);
       setFormError('Please fix the highlighted fields before saving.');
       return;
@@ -157,9 +160,9 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
           name: trimmedName,
           slug: trimmedSlug,
           description: trimmedDesc,
-          pricePaise: parsedPaise!,
+          pricePaise: parsedPaise,
           category,
-          imageKey: imageKey.trim(),
+          imageKey: trimmedImageKey,
           isAvailable: isActive ? isAvailable : false,
           isActive,
         });
@@ -169,9 +172,9 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
           name: trimmedName,
           slug: trimmedSlug,
           description: trimmedDesc,
-          pricePaise: parsedPaise!,
+          pricePaise: parsedPaise,
           category,
-          imageKey: imageKey.trim(),
+          imageKey: trimmedImageKey,
           isAvailable,
         });
         onSaved(created, 'created');

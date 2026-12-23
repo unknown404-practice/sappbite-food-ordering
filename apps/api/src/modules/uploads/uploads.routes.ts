@@ -1,11 +1,13 @@
+import { readFile } from 'node:fs/promises';
 import type { ApiSuccessResponse, UploadedFoodImageData } from '@sappbite/contracts';
 import { Router, type RequestHandler } from 'express';
 import multer, { MulterError } from 'multer';
 import { createRequireAuth, requireRole } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error-handler.js';
+import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getRequestId } from '../../middleware/request-id.js';
 import type { AuthTokenConfig } from '../auth/tokens.js';
-import { processAndSaveFoodImage, readUploadedFoodImage } from './uploads.service.js';
+import { processAndSaveFoodImage, statUploadedFoodImage } from './uploads.service.js';
 
 export interface CreateUploadsRouterOptions {
   authConfig: AuthTokenConfig;
@@ -65,9 +67,15 @@ export function createUploadsRouter(options: CreateUploadsRouterOptions): Router
   const router = Router();
   const requireAuth = createRequireAuth(options.authConfig);
   const handleImageUpload = createMulterImageMiddleware(options.maxUploadBytes);
+  const uploadLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 60,
+    keyPrefix: 'admin:upload-image',
+  });
 
   router.post(
     '/admin/uploads/food-image',
+    uploadLimiter,
     requireAuth,
     requireRole('admin'),
     handleImageUpload,
@@ -91,15 +99,22 @@ export function createUploadsRouter(options: CreateUploadsRouterOptions): Router
   router.get('/uploads/foods/:imageKey', async (req, res) => {
     const rawKey = req.params['imageKey'];
     const imageKey = typeof rawKey === 'string' ? rawKey : '';
-    const { buffer, contentType } = await readUploadedFoodImage(options.uploadDir, imageKey);
+    const { filePath, contentType, etag } = await statUploadedFoodImage(options.uploadDir, imageKey);
 
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('ETag', etag);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
 
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+
+    const buffer = await readFile(filePath);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Length', String(buffer.length));
     res.status(200).send(buffer);
   });
 

@@ -121,13 +121,14 @@ export interface ApiRequestOptions {
   body?: unknown;
   auth?: boolean;
   retryOnUnauthorized?: boolean;
+  signal?: AbortSignal;
 }
 
 export async function apiRequest<TData>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<TData> {
-  const { method = 'GET', body, auth = false, retryOnUnauthorized = auth } = options;
+  const { method = 'GET', body, auth = false, retryOnUnauthorized = auth, signal } = options;
 
   const execute = async (): Promise<Response> => {
     const headers: Record<string, string> = {
@@ -146,6 +147,7 @@ export async function apiRequest<TData>(
       method,
       credentials: 'include',
       headers,
+      ...(signal ? { signal } : {}),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   };
@@ -163,6 +165,14 @@ export async function apiRequest<TData>(
     throw await parseErrorResponse(response);
   }
 
-  const payload = (await response.json()) as ApiSuccessResponse<TData>;
-  return payload.data;
+  try {
+    const payload = (await response.json()) as ApiSuccessResponse<TData>;
+    return payload.data;
+  } catch {
+    throw new ApiClientError(
+      response.status,
+      'INVALID_RESPONSE',
+      'Received an invalid response from the server.',
+    );
+  }
 }
