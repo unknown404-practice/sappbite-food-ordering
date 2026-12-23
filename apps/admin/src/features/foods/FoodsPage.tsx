@@ -42,6 +42,7 @@ export function FoodsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let redirectingPage = false;
 
     fetchAdminFoods({
       search,
@@ -61,6 +62,7 @@ export function FoodsPage() {
           data.pagination.totalPages > 0 &&
           page > data.pagination.totalPages
         ) {
+          redirectingPage = true;
           setPage(data.pagination.totalPages);
           return;
         }
@@ -75,7 +77,7 @@ export function FoodsPage() {
         setError(err instanceof Error ? err.message : 'Unable to load food catalog.');
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !redirectingPage) {
           setLoading(false);
         }
       });

@@ -74,7 +74,8 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
   }
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const inputEl = event.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) {
       return;
     }
@@ -88,13 +89,13 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
       )
     ) {
       setUploadError('Please select a JPEG, PNG, or WebP image.');
-      event.target.value = '';
+      inputEl.value = '';
       return;
     }
 
     if (file.size > MAX_CLIENT_UPLOAD_BYTES) {
       setUploadError('Image must be 5 MB or smaller.');
-      event.target.value = '';
+      inputEl.value = '';
       return;
     }
 
@@ -115,6 +116,7 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
       setUploadError(err instanceof Error ? err.message : 'Image upload failed.');
     } finally {
       setUploading(false);
+      inputEl.value = '';
     }
   }
 

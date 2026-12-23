@@ -239,14 +239,17 @@ export async function deleteOrArchiveAdminFood(
 
   const referencedByOrder = await OrderModel.exists({ 'items.foodId': food._id }).exec();
   if (referencedByOrder) {
-    if (food.isActive || food.isAvailable) {
-      food.isActive = false;
-      food.isAvailable = false;
-      await food.save();
+    const archived = await FoodModel.findOneAndUpdate(
+      { _id: food._id },
+      { $set: { isActive: false, isAvailable: false } },
+      { returnDocument: 'after' },
+    ).exec();
+    if (!archived) {
+      throw new AppError(404, 'FOOD_NOT_FOUND', 'Food item not found.');
     }
     return {
       action: 'archived',
-      food: toFoodDto(food),
+      food: toFoodDto(archived),
     };
   }
 

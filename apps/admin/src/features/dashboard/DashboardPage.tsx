@@ -12,30 +12,30 @@ export function DashboardPage() {
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
-    fetchAdminDashboard()
+    fetchAdminDashboard(controller.signal)
       .then((data) => {
-        if (!active) {
+        if (controller.signal.aborted) {
           return;
         }
         setSummary(data);
         setError(null);
       })
       .catch((err: unknown) => {
-        if (!active) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return;
         }
         setError(err instanceof Error ? err.message : 'Unable to load dashboard metrics.');
       })
       .finally(() => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [reloadToken]);
 

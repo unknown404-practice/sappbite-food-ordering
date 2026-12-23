@@ -166,8 +166,16 @@ export async function apiRequest<TData>(
   }
 
   try {
-    const payload = (await response.json()) as ApiSuccessResponse<TData>;
-    return payload.data;
+    const payload: unknown = await response.json();
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      (payload as { success?: unknown }).success !== true ||
+      !('data' in payload)
+    ) {
+      throw new Error('Malformed API success envelope.');
+    }
+    return (payload as ApiSuccessResponse<TData>).data;
   } catch {
     throw new ApiClientError(
       response.status,

@@ -63,6 +63,22 @@ function createMulterImageMiddleware(maxUploadBytes: number): RequestHandler {
   };
 }
 
+function matchesIfNoneMatch(headerValue: string | string[] | undefined, etag: string): boolean {
+  if (!headerValue) {
+    return false;
+  }
+  const raw = Array.isArray(headerValue) ? headerValue.join(',') : headerValue;
+  if (raw.trim() === '*') {
+    return true;
+  }
+  const normalizedTarget = etag.startsWith('W/') ? etag.slice(2) : etag;
+  return raw.split(',').some((candidate) => {
+    const trimmed = candidate.trim();
+    const normalizedCandidate = trimmed.startsWith('W/') ? trimmed.slice(2) : trimmed;
+    return normalizedCandidate === normalizedTarget;
+  });
+}
+
 export function createUploadsRouter(options: CreateUploadsRouterOptions): Router {
   const router = Router();
   const requireAuth = createRequireAuth(options.authConfig);
@@ -71,13 +87,14 @@ export function createUploadsRouter(options: CreateUploadsRouterOptions): Router
     windowMs: 15 * 60 * 1000,
     maxRequests: 60,
     keyPrefix: 'admin:upload-image',
+    keyGenerator: (req) => req.auth?.userId ?? req.ip ?? req.socket.remoteAddress ?? 'unknown',
   });
 
   router.post(
     '/admin/uploads/food-image',
-    uploadLimiter,
     requireAuth,
     requireRole('admin'),
+    uploadLimiter,
     handleImageUpload,
     async (req, res) => {
       if (!req.file) {
@@ -107,7 +124,7 @@ export function createUploadsRouter(options: CreateUploadsRouterOptions): Router
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
 
-    if (req.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(req.headers['if-none-match'], etag)) {
       res.status(304).end();
       return;
     }

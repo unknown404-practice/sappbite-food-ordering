@@ -493,6 +493,11 @@ describe('Admin food management, dashboard, and secure image upload pipeline', (
     const conditionalGet = await request(app).get(imageUrl).set('If-None-Match', String(etag));
     expect(conditionalGet.status).toBe(304);
 
+    const multiEtagGet = await request(app)
+      .get(imageUrl)
+      .set('If-None-Match', `"stale-etag", W/${String(etag)}`);
+    expect(multiEtagGet.status).toBe(304);
+
     const emptyDash = await request(app)
       .get('/api/v1/admin/dashboard')
       .set('Authorization', `Bearer ${adminAccessToken}`);
@@ -509,5 +514,21 @@ describe('Admin food management, dashboard, and secure image upload pipeline', (
       expect(parsed.data.data.pendingOrders).toBe(0);
       expect(parsed.data.data.totalSimulatedRevenuePaise).toBe(0);
     }
+  });
+
+  it('prevents unauthenticated requests from exhausting the admin upload rate limit', async () => {
+    for (let i = 0; i < 65; i += 1) {
+      const unauthRes = await request(app).post('/api/v1/admin/uploads/food-image');
+      expect(unauthRes.status).toBe(401);
+    }
+
+    const adminUpload = await request(app)
+      .post('/api/v1/admin/uploads/food-image')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .attach('image', await createSamplePng(), {
+        filename: 'still-allowed.png',
+        contentType: 'image/png',
+      });
+    expect(adminUpload.status).toBe(201);
   });
 });
