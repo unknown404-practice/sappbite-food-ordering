@@ -182,5 +182,6 @@ const orderSchema = new Schema<OrderDocument>(
 
 orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ orderStatus: 1, createdAt: -1 });
+orderSchema.index({ 'items.foodId': 1 });
 
 export const OrderModel = model<OrderDocument>('Order', orderSchema);

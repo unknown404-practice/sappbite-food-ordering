@@ -17,10 +17,14 @@ export interface FetchAdminFoodsParams {
   active?: 'all' | 'true' | 'false';
   page?: number;
   pageSize?: number;
+  signal?: AbortSignal;
 }
 
-export async function fetchAdminDashboard(): Promise<AdminDashboardSummary> {
-  return apiRequest<AdminDashboardSummary>('/admin/dashboard', { auth: true });
+export async function fetchAdminDashboard(signal?: AbortSignal): Promise<AdminDashboardSummary> {
+  return apiRequest<AdminDashboardSummary>('/admin/dashboard', {
+    auth: true,
+    ...(signal ? { signal } : {}),
+  });
 }
 
 export async function fetchAdminFoods(params: FetchAdminFoodsParams): Promise<FoodListData> {
@@ -47,7 +51,10 @@ export async function fetchAdminFoods(params: FetchAdminFoodsParams): Promise<Fo
 
   const query = searchParams.toString();
   const path = query ? `/admin/foods?${query}` : '/admin/foods';
-  return apiRequest<FoodListData>(path, { auth: true });
+  return apiRequest<FoodListData>(path, {
+    auth: true,
+    ...(params.signal ? { signal: params.signal } : {}),
+  });
 }
 
 export async function createAdminFood(input: CreateFoodRequest): Promise<FoodDto> {

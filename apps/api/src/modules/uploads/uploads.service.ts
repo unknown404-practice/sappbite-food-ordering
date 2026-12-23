@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { isSafeImageKey, type UploadedFoodImageData } from '@sappbite/contracts';
 import sharp from 'sharp';
@@ -164,15 +164,16 @@ export async function processAndSaveFoodImage(
   };
 }
 
-export interface LoadedFoodImage {
-  buffer: Buffer;
+export interface LoadedFoodImageMeta {
+  filePath: string;
   contentType: string;
+  etag: string;
 }
 
-export async function readUploadedFoodImage(
+export async function statUploadedFoodImage(
   uploadDir: string,
   imageKey: string,
-): Promise<LoadedFoodImage> {
+): Promise<LoadedFoodImageMeta> {
   const filePath = resolveSafeUploadFilePath(uploadDir, imageKey);
   const extension = extname(filePath).toLowerCase();
   const contentType = SERVABLE_CONTENT_TYPES[extension];
@@ -182,17 +183,32 @@ export async function readUploadedFoodImage(
 
   let fileStats;
   try {
-    fileStats = await stat(filePath);
+    fileStats = await lstat(filePath);
   } catch {
     throw new AppError(404, 'IMAGE_NOT_FOUND', 'Food image not found.');
   }
 
-  if (!fileStats.isFile()) {
+  if (fileStats.isSymbolicLink() || !fileStats.isFile()) {
     throw new AppError(404, 'IMAGE_NOT_FOUND', 'Food image not found.');
   }
 
+  const etag = `"${fileStats.size}-${Math.trunc(fileStats.mtimeMs)}"`;
+  return { filePath, contentType, etag };
+}
+
+export interface LoadedFoodImage {
+  buffer: Buffer;
+  contentType: string;
+  etag: string;
+}
+
+export async function readUploadedFoodImage(
+  uploadDir: string,
+  imageKey: string,
+): Promise<LoadedFoodImage> {
+  const { filePath, contentType, etag } = await statUploadedFoodImage(uploadDir, imageKey);
   const buffer = await readFile(filePath);
-  return { buffer, contentType };
+  return { buffer, contentType, etag };
 }
 
 export async function removeUploadedFoodImageIfExists(

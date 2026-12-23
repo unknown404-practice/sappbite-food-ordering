@@ -452,6 +452,12 @@ describe('Admin food management, dashboard, and secure image upload pipeline', (
     expect((deleteRes.body as { data: { action: string } }).data.action).toBe('deleted');
     expect(existsSync(join(uploadDir, imageKey3))).toBe(false);
 
+    // Deleting an already-deleted food item returns 404 FOOD_NOT_FOUND
+    const secondDeleteRes = await request(app)
+      .delete(`/api/v1/admin/foods/${unrefId}`)
+      .set('Authorization', `Bearer ${adminAccessToken}`);
+    expect(secondDeleteRes.status).toBe(404);
+
     // Dashboard returns real DB counts
     const dashRes = await request(app)
       .get('/api/v1/admin/dashboard')
@@ -466,5 +472,63 @@ describe('Admin food management, dashboard, and secure image upload pipeline', (
       expect(dashParsed.data.data.totalSimulatedRevenuePaise).toBe(56290);
       expect(dashParsed.data.data.totalCustomers).toBe(1);
     }
+  });
+
+  it('supports conditional ETag 304 on uploaded images and returns zeroed dashboard stats on empty collections', async () => {
+    const pngRes = await request(app)
+      .post('/api/v1/admin/uploads/food-image')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .attach('image', await createSamplePng(), {
+        filename: 'etag-test.png',
+        contentType: 'image/png',
+      });
+    expect(pngRes.status).toBe(201);
+    const imageUrl = (pngRes.body as { data: { imageUrl: string } }).data.imageUrl;
+
+    const firstGet = await request(app).get(imageUrl);
+    expect(firstGet.status).toBe(200);
+    const etag = firstGet.headers['etag'];
+    expect(typeof etag).toBe('string');
+
+    const conditionalGet = await request(app).get(imageUrl).set('If-None-Match', String(etag));
+    expect(conditionalGet.status).toBe(304);
+
+    const multiEtagGet = await request(app)
+      .get(imageUrl)
+      .set('If-None-Match', `"stale-etag", W/${String(etag)}`);
+    expect(multiEtagGet.status).toBe(304);
+
+    const emptyDash = await request(app)
+      .get('/api/v1/admin/dashboard')
+      .set('Authorization', `Bearer ${adminAccessToken}`);
+    expect(emptyDash.status).toBe(200);
+    const parsed = adminDashboardSummaryResponseSchema.safeParse(emptyDash.body);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.data.totalFoods).toBe(0);
+      expect(parsed.data.data.availableFoods).toBe(0);
+      expect(parsed.data.data.unavailableFoods).toBe(0);
+      expect(parsed.data.data.archivedFoods).toBe(0);
+      expect(parsed.data.data.categoryCount).toBe(0);
+      expect(parsed.data.data.totalOrders).toBe(0);
+      expect(parsed.data.data.pendingOrders).toBe(0);
+      expect(parsed.data.data.totalSimulatedRevenuePaise).toBe(0);
+    }
+  });
+
+  it('prevents unauthenticated requests from exhausting the admin upload rate limit', async () => {
+    for (let i = 0; i < 65; i += 1) {
+      const unauthRes = await request(app).post('/api/v1/admin/uploads/food-image');
+      expect(unauthRes.status).toBe(401);
+    }
+
+    const adminUpload = await request(app)
+      .post('/api/v1/admin/uploads/food-image')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .attach('image', await createSamplePng(), {
+        filename: 'still-allowed.png',
+        contentType: 'image/png',
+      });
+    expect(adminUpload.status).toBe(201);
   });
 });

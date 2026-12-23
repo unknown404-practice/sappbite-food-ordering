@@ -121,13 +121,14 @@ export interface ApiRequestOptions {
   body?: unknown;
   auth?: boolean;
   retryOnUnauthorized?: boolean;
+  signal?: AbortSignal;
 }
 
 export async function apiRequest<TData>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<TData> {
-  const { method = 'GET', body, auth = false, retryOnUnauthorized = auth } = options;
+  const { method = 'GET', body, auth = false, retryOnUnauthorized = auth, signal } = options;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
   const execute = async (): Promise<Response> => {
@@ -147,6 +148,7 @@ export async function apiRequest<TData>(
       method,
       credentials: 'include',
       headers,
+      ...(signal ? { signal } : {}),
       ...(body !== undefined ? { body: isFormData ? body : JSON.stringify(body) } : {}),
     });
   };
@@ -164,6 +166,22 @@ export async function apiRequest<TData>(
     throw await parseErrorResponse(response);
   }
 
-  const payload = (await response.json()) as ApiSuccessResponse<TData>;
-  return payload.data;
+  try {
+    const payload: unknown = await response.json();
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      (payload as { success?: unknown }).success !== true ||
+      !('data' in payload)
+    ) {
+      throw new Error('Malformed API success envelope.');
+    }
+    return (payload as ApiSuccessResponse<TData>).data;
+  } catch {
+    throw new ApiClientError(
+      response.status,
+      'INVALID_RESPONSE',
+      'Received an invalid response from the server.',
+    );
+  }
 }

@@ -41,7 +41,8 @@ export function FoodsPage() {
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
-    let activeRequest = true;
+    const controller = new AbortController();
+    let redirectingPage = false;
 
     fetchAdminFoods({
       search,
@@ -50,9 +51,10 @@ export function FoodsPage() {
       active,
       page,
       pageSize: PAGE_SIZE,
+      signal: controller.signal,
     })
       .then((data) => {
-        if (!activeRequest) {
+        if (controller.signal.aborted) {
           return;
         }
         if (
@@ -60,6 +62,7 @@ export function FoodsPage() {
           data.pagination.totalPages > 0 &&
           page > data.pagination.totalPages
         ) {
+          redirectingPage = true;
           setPage(data.pagination.totalPages);
           return;
         }
@@ -68,19 +71,19 @@ export function FoodsPage() {
         setError(null);
       })
       .catch((err: unknown) => {
-        if (!activeRequest) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return;
         }
         setError(err instanceof Error ? err.message : 'Unable to load food catalog.');
       })
       .finally(() => {
-        if (activeRequest) {
+        if (!controller.signal.aborted && !redirectingPage) {
           setLoading(false);
         }
       });
 
     return () => {
-      activeRequest = false;
+      controller.abort();
     };
   }, [search, category, available, active, page, reloadToken]);
 

@@ -403,4 +403,100 @@ describe('Admin dashboard and food catalog management UI', () => {
 
     expect(await screen.findByText('Page 1 Dish')).toBeInTheDocument();
   });
+
+  it('validates invalid imageKey and oversized description in FoodFormModal and aborts dashboard fetch on unmount', async () => {
+    let dashboardSignal: AbortSignal | undefined;
+    let createCalls = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const method = init?.method ?? 'GET';
+
+        if (url.endsWith('/auth/refresh')) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: { user: ADMIN_USER, accessToken: 'admin-jwt', expiresInSeconds: 900 },
+              meta: { requestId: 'req_r' },
+            }),
+          );
+        }
+
+        if (url.endsWith('/admin/dashboard')) {
+          dashboardSignal = init?.signal ?? undefined;
+          return new Promise<Response>(() => {
+            // Keep pending to verify unmount abort
+          });
+        }
+
+        if (url.includes('/admin/foods') && method === 'GET') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                items: [],
+                pagination: {
+                  page: 1,
+                  pageSize: 10,
+                  totalItems: 0,
+                  totalPages: 0,
+                  hasNextPage: false,
+                  hasPreviousPage: false,
+                },
+              },
+              meta: { requestId: 'req_list' },
+            }),
+          );
+        }
+
+        if (url.endsWith('/admin/foods') && method === 'POST') {
+          createCalls += 1;
+        }
+
+        return Promise.resolve(jsonResponse(404, {}));
+      }),
+    );
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(dashboardSignal).toBeDefined());
+    expect(dashboardSignal?.aborted).toBe(false);
+    unmount();
+    expect(dashboardSignal?.aborted).toBe(true);
+
+    render(
+      <MemoryRouter initialEntries={['/foods']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const addBtn = await screen.findByRole('button', { name: /\+ add food item/i });
+    fireEvent.click(addBtn);
+
+    fireEvent.change(screen.getByLabelText(/dish name/i), { target: { value: 'Test Salad' } });
+    fireEvent.change(screen.getByLabelText(/price \(inr/i), { target: { value: '199.00' } });
+    fireEvent.change(screen.getByLabelText(/description/i), {
+      target: { value: 'a'.repeat(601) },
+    });
+    fireEvent.change(screen.getByLabelText(/image key/i), {
+      target: { value: '../escape.webp' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /create food item/i }));
+
+    expect(
+      await screen.findByText(/description must be between 5 and 600 characters/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/please upload a food image or provide a valid image key/i),
+    ).toBeInTheDocument();
+    expect(createCalls).toBe(0);
+  });
 });
