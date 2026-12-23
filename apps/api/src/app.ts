@@ -34,11 +34,39 @@ export interface CreateAppOptions {
   registerExtraRoutes?: (app: Express, authConfig: AuthTokenConfig) => void;
 }
 
+function expandAllowedOrigins(
+  origins: readonly string[],
+  environment: 'development' | 'test' | 'production',
+): Set<string> {
+  const expanded = new Set<string>(origins);
+  if (environment !== 'development') {
+    return expanded;
+  }
+
+  for (const origin of origins) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.hostname === 'localhost') {
+        parsed.hostname = '127.0.0.1';
+        expanded.add(parsed.origin);
+      } else if (parsed.hostname === '127.0.0.1') {
+        parsed.hostname = 'localhost';
+        expanded.add(parsed.origin);
+      }
+    } catch {
+      // Ignore non-URL strings if any
+    }
+  }
+
+  return expanded;
+}
+
 export function createApp(options: CreateAppOptions): Express {
   const app = express();
   const logger = options.logger ?? createLogger(options.environment === 'test' ? 'silent' : 'info');
-  const allowedOriginSet = new Set(
+  const allowedOriginSet = expandAllowedOrigins(
     options.allowedOrigins ?? ['http://localhost:5174', 'http://localhost:5175'],
+    options.environment,
   );
 
   app.disable('x-powered-by');
