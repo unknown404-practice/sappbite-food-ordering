@@ -55,6 +55,14 @@ export function FoodsPage() {
         if (!activeRequest) {
           return;
         }
+        if (
+          data.items.length === 0 &&
+          data.pagination.totalPages > 0 &&
+          page > data.pagination.totalPages
+        ) {
+          setPage(data.pagination.totalPages);
+          return;
+        }
         setItems(data.items);
         setPagination(data.pagination);
         setError(null);
@@ -335,7 +343,7 @@ export function FoodsPage() {
                             setConfirmFood(food);
                           }}
                         >
-                          {food.isActive ? 'Remove' : 'Archive'}
+                          Remove
                         </button>
                       </div>
                     </td>

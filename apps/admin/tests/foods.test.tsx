@@ -302,4 +302,105 @@ describe('Admin dashboard and food catalog management UI', () => {
       );
     });
   });
+
+  it('clamps page back to the last valid page when removing the only item on page 2', async () => {
+    let page2Deleted = false;
+    const page1Item = { ...SAMPLE_FOOD, id: '65f0c1a9c4b0e12345678911', name: 'Page 1 Dish' };
+    const page2Item = { ...SAMPLE_FOOD, id: '65f0c1a9c4b0e12345678912', name: 'Page 2 Dish' };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const method = init?.method ?? 'GET';
+
+        if (url.endsWith('/auth/refresh')) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: { user: ADMIN_USER, accessToken: 'admin-jwt', expiresInSeconds: 900 },
+              meta: { requestId: 'req_r' },
+            }),
+          );
+        }
+
+        if (url.includes('/admin/foods') && method === 'GET') {
+          const parsedUrl = new URL(url, 'http://localhost');
+          const requestedPage = Number(parsedUrl.searchParams.get('page') ?? '1');
+          if (!page2Deleted) {
+            return Promise.resolve(
+              jsonResponse(200, {
+                success: true,
+                data: {
+                  items: requestedPage === 2 ? [page2Item] : [page1Item],
+                  pagination: {
+                    page: requestedPage,
+                    pageSize: 10,
+                    totalItems: 11,
+                    totalPages: 2,
+                    hasNextPage: requestedPage < 2,
+                    hasPreviousPage: requestedPage > 1,
+                  },
+                },
+                meta: { requestId: 'req_list' },
+              }),
+            );
+          }
+
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                items: requestedPage === 1 ? [page1Item] : [],
+                pagination: {
+                  page: requestedPage,
+                  pageSize: 10,
+                  totalItems: 1,
+                  totalPages: 1,
+                  hasNextPage: false,
+                  hasPreviousPage: requestedPage > 1,
+                },
+              },
+              meta: { requestId: 'req_list_after' },
+            }),
+          );
+        }
+
+        if (url.includes('/admin/foods/') && method === 'DELETE') {
+          page2Deleted = true;
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                action: 'deleted',
+                food: page2Item,
+              },
+              meta: { requestId: 'req_del' },
+            }),
+          );
+        }
+
+        return Promise.resolve(jsonResponse(404, {}));
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/foods']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Page 1 Dish')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Page 2 Dish')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /remove/i }));
+    const confirmDialog = await screen.findByRole('dialog', {
+      name: /remove or archive food item/i,
+    });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: /confirm removal/i }));
+
+    expect(await screen.findByText('Page 1 Dish')).toBeInTheDocument();
+  });
 });

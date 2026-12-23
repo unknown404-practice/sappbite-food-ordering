@@ -49,6 +49,19 @@ async function createSampleJpeg(width = 64, height = 64): Promise<Buffer> {
     .toBuffer();
 }
 
+async function createSampleWebp(width = 64, height = 64): Promise<Buffer> {
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 4,
+      background: { r: 90, g: 60, b: 190, alpha: 1 },
+    },
+  })
+    .webp()
+    .toBuffer();
+}
+
 describe('Admin food management, dashboard, and secure image upload pipeline', () => {
   let mongoServer: MongoMemoryServer;
   let uploadDir: string;
@@ -179,6 +192,15 @@ describe('Admin food management, dashboard, and secure image upload pipeline', (
       .attach('image', jpegBuffer, { filename: 'dish.jpg', contentType: 'image/jpeg' });
     expect(jpegUpload.status).toBe(201);
 
+    const webpBuffer = await createSampleWebp(90, 70);
+    const webpUpload = await request(app)
+      .post('/api/v1/admin/uploads/food-image')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .attach('image', webpBuffer, { filename: 'dish.webp', contentType: 'image/webp' });
+    expect(webpUpload.status).toBe(201);
+    const parsedWebp = uploadedFoodImageResponseSchema.safeParse(webpUpload.body);
+    expect(parsedWebp.success).toBe(true);
+
     // Reject SVG spoofed as image/png
     const svgBuffer = Buffer.from(
       '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
@@ -222,9 +244,25 @@ describe('Admin food management, dashboard, and secure image upload pipeline', (
       .set('Authorization', `Bearer ${adminAccessToken}`);
     expect(missingRes.status).toBe(400);
 
+    // Reject malformed multipart boundary with 400 instead of 500
+    const malformedMultipart = await request(app)
+      .post('/api/v1/admin/uploads/food-image')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .set('Content-Type', 'multipart/form-data; boundary=broken-boundary')
+      .send('not-a-valid-multipart-payload');
+    expect(malformedMultipart.status).toBe(400);
+    expect((malformedMultipart.body as { error: { code: string } }).error.code).toBe(
+      'INVALID_UPLOAD_REQUEST',
+    );
+
     // Reject path traversal & missing keys on GET
     const traversalRes = await request(app).get('/api/v1/uploads/foods/foo..bar.webp');
     expect(traversalRes.status).toBe(400);
+
+    const encodedTraversalRes = await request(app).get(
+      '/api/v1/uploads/foods/%2e%2e%2fsecret.webp',
+    );
+    expect([400, 404]).toContain(encodedTraversalRes.status);
 
     const missingImgRes = await request(app).get('/api/v1/uploads/foods/nonexistent.webp');
     expect(missingImgRes.status).toBe(404);
@@ -353,6 +391,20 @@ describe('Admin food management, dashboard, and secure image upload pipeline', (
       .set('Authorization', `Bearer ${adminAccessToken}`)
       .send({ isAvailable: true });
     expect(archivedAvailRes.status).toBe(409);
+
+    // Restoring archived food succeeds
+    const restoreRes = await request(app)
+      .patch(`/api/v1/admin/foods/${food1.id}`)
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .send({ isActive: true, isAvailable: true });
+    expect(restoreRes.status).toBe(200);
+    expect((restoreRes.body as { data: { isActive: boolean } }).data.isActive).toBe(true);
+
+    // Re-archive so subsequent assertions on archivedFoods count stay consistent
+    const reArchiveRes = await request(app)
+      .delete(`/api/v1/admin/foods/${food1.id}`)
+      .set('Authorization', `Bearer ${adminAccessToken}`);
+    expect(reArchiveRes.status).toBe(200);
 
     // Public list excludes archived food
     const publicList = await request(app).get('/api/v1/foods');

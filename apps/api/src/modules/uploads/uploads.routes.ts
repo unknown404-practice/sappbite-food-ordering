@@ -46,6 +46,16 @@ function createMulterImageMiddleware(maxUploadBytes: number): RequestHandler {
         return;
       }
 
+      if (error instanceof AppError) {
+        next(error);
+        return;
+      }
+
+      if (error instanceof Error) {
+        next(new AppError(400, 'INVALID_UPLOAD_REQUEST', 'Malformed multipart upload request.'));
+        return;
+      }
+
       next(error);
     });
   };
