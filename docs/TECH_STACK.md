@@ -26,13 +26,15 @@ Selected versions are pinned with `save-exact=true` in `.npmrc` and locked in `p
 | Security headers/CORS  | `helmet` / `cors`        |          `9.0.0` / `2.8.6` | Strict API headers and explicit origin allowlist (`@types/cors@2.8.19`)                                                                                                                      |
 | Structured logging     | `pino`                   |                   `10.4.0` | JSON logging with request IDs and secret/credential redaction                                                                                                                                |
 | DB integration tests   | `mongodb-memory-server`  |                   `12.1.0` | Isolated MongoDB `8.0.4` binary for API integration tests                                                                                                                                    |
+| Upload middleware      | `multer`                 |                    `2.5.0` | Memory-buffered `multipart/form-data` parsing with strict file count/size limits (`@types/multer@2.3.0`)                                                                                     |
+| Image processing       | `sharp`                  |                   `0.35.6` | Validates decoded image dimensions, strips metadata, resizes, and re-encodes to WebP with pixel limits                                                                                       |
 
 ## Planned Later-Day Technologies (Not Installed on Day 1)
 
 | Day   | Layer          | Planned Selection                                                                   | Compatibility Check Status                                                                 |
 | ----- | -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Day 3 | Auth & hashing | Node 24 `node:crypto` (Argon2id + HS256 JWT + HMAC-SHA256) + in-memory rate limiter | Verified on Node `v24.15.0` (`m=19456, t=2, p=1`, ~100ms)                                  |
-| Day 4 | Image uploads  | Multer + file-signature validation + Sharp                                          | To be verified on Node 24 / Windows on Day 4                                               |
+| Day 4 | Image uploads  | `multer@2.5.0` + magic-byte signature validation + `sharp@0.35.6`                   | Verified on Node `v24.15.0` / Windows; re-encodes JPEG/PNG/WebP to WebP with UUID keys     |
 | Day 7 | Payments       | Internal `PaymentSimulator` TypeScript module (`SAPPBITE_INTERNAL_SIMULATOR`)       | No external payment SDK ever permitted                                                     |
 | Day 8 | Containers     | Docker `29.9.2` + Docker Compose                                                    | Note: Docker CLI config returned `Access is denied` inside sandbox during Day 1 inspection |
 | Day 9 | E2E tests      | Playwright                                                                          | To be added on Day 9                                                                       |

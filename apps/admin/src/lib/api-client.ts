@@ -128,13 +128,14 @@ export async function apiRequest<TData>(
   options: ApiRequestOptions = {},
 ): Promise<TData> {
   const { method = 'GET', body, auth = false, retryOnUnauthorized = auth } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
   const execute = async (): Promise<Response> => {
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
 
-    if (body !== undefined) {
+    if (body !== undefined && !isFormData) {
       headers['Content-Type'] = 'application/json';
     }
 
@@ -146,7 +147,7 @@ export async function apiRequest<TData>(
       method,
       credentials: 'include',
       headers,
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: isFormData ? body : JSON.stringify(body) } : {}),
     });
   };
 

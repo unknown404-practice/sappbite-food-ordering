@@ -1,29 +1,11 @@
 import { SIMULATION_NOTICE } from '@sappbite/contracts';
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminAuthProvider } from '../features/auth/AuthContext';
 import { useAdminAuth } from '../features/auth/auth-context';
 import { LoginPage } from '../features/auth/LoginPage';
 import { RequireAdmin } from '../features/auth/RequireAdmin';
-
-function DashboardPlaceholderPage() {
-  const { user, logout } = useAdminAuth();
-
-  return (
-    <section className="card card-wide" aria-labelledby="dashboard-heading">
-      <p className="eyebrow">Authenticated Admin Workspace</p>
-      <h1 id="dashboard-heading">Operations Dashboard</h1>
-      <p>
-        Signed in as <strong>{user?.email}</strong> ({user?.role}). Food catalog management, image
-        uploads, and order fulfillment arrive in Days 4 and 7.
-      </p>
-      <div className="dashboard-actions">
-        <button type="button" className="submit-btn" onClick={() => void logout()}>
-          Sign out
-        </button>
-      </div>
-    </section>
-  );
-}
+import { DashboardPage } from '../features/dashboard/DashboardPage';
+import { FoodsPage } from '../features/foods/FoodsPage';
 
 function NotFoundPage() {
   return (
@@ -49,10 +31,24 @@ function AdminShell() {
 
       <header className="admin-header">
         <div className="admin-header-inner">
-          <Link className="admin-brand" to="/dashboard">
-            <span>SappBite</span>
-            <span className="admin-badge">Admin</span>
-          </Link>
+          <div className="admin-brand-group">
+            <Link className="admin-brand" to="/dashboard">
+              <span>SappBite</span>
+              <span className="admin-badge">Admin</span>
+            </Link>
+
+            {status === 'authenticated' && user ? (
+              <nav className="admin-nav" aria-label="Admin navigation">
+                <NavLink className="admin-nav-link" to="/dashboard">
+                  Dashboard
+                </NavLink>
+                <NavLink className="admin-nav-link" to="/foods">
+                  Foods
+                </NavLink>
+              </nav>
+            ) : null}
+          </div>
+
           <div className="admin-header-actions">
             {status === 'authenticated' && user ? (
               <>
@@ -76,7 +72,15 @@ function AdminShell() {
             path="/dashboard"
             element={
               <RequireAdmin>
-                <DashboardPlaceholderPage />
+                <DashboardPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/foods"
+            element={
+              <RequireAdmin>
+                <FoodsPage />
               </RequireAdmin>
             }
           />

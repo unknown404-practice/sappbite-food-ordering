@@ -24,6 +24,8 @@ describe('API runtime env validation', () => {
       SEED_ADMIN_PASSWORD: undefined,
       STOREFRONT_ORIGIN: 'http://localhost:5174',
       ADMIN_ORIGIN: 'http://localhost:5175',
+      UPLOAD_DIR: 'uploads',
+      MAX_UPLOAD_BYTES: 5_242_880,
       PAYMENT_SIMULATOR_ENABLED: true,
       PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: true,
       PAYMENT_SIMULATOR_DEFAULT_SCENARIO: 'APPROVE',
@@ -66,6 +68,8 @@ describe('API runtime env validation', () => {
       SEED_ADMIN_PASSWORD: undefined,
       STOREFRONT_ORIGIN: 'https://sappbite.example.com',
       ADMIN_ORIGIN: 'https://admin.sappbite.example.com',
+      UPLOAD_DIR: 'uploads',
+      MAX_UPLOAD_BYTES: 5_242_880,
       PAYMENT_SIMULATOR_ENABLED: true,
       PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: false,
       PAYMENT_SIMULATOR_DEFAULT_SCENARIO: 'DECLINE',
@@ -178,6 +182,20 @@ describe('API runtime env validation', () => {
     );
     expect(() => loadEnv({ ...BASE_VALID_ENV, REFRESH_TOKEN_TTL_DAYS: '31' })).toThrow(
       'REFRESH_TOKEN_TTL_DAYS',
+    );
+  });
+
+  it('validates UPLOAD_DIR and MAX_UPLOAD_BYTES defaults and bounds', () => {
+    const defaults = loadEnv(BASE_VALID_ENV);
+    expect(defaults.UPLOAD_DIR).toBe('uploads');
+    expect(defaults.MAX_UPLOAD_BYTES).toBe(5_242_880);
+
+    expect(() => loadEnv({ ...BASE_VALID_ENV, UPLOAD_DIR: '   ' })).toThrow('UPLOAD_DIR');
+    expect(() => loadEnv({ ...BASE_VALID_ENV, MAX_UPLOAD_BYTES: '500' })).toThrow(
+      'MAX_UPLOAD_BYTES',
+    );
+    expect(() => loadEnv({ ...BASE_VALID_ENV, MAX_UPLOAD_BYTES: '99999999' })).toThrow(
+      'MAX_UPLOAD_BYTES',
     );
   });
 });

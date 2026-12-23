@@ -107,34 +107,60 @@ describe('Admin shell & auth', () => {
   });
 
   it('restores admin session on refresh and allows sign out without localStorage', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        jsonResponse(200, {
-          success: true,
-          data: {
-            user: {
-              id: '65a000000000000000000099',
-              name: 'SappBite Admin',
-              email: 'admin@sappbite.local',
-              role: 'admin',
-              isActive: true,
-              createdAt: '2026-12-22T00:00:00.000Z',
-              updatedAt: '2026-12-22T00:00:00.000Z',
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: {
+                id: '65a000000000000000000099',
+                name: 'SappBite Admin',
+                email: 'admin@sappbite.local',
+                role: 'admin',
+                isActive: true,
+                createdAt: '2026-12-22T00:00:00.000Z',
+                updatedAt: '2026-12-22T00:00:00.000Z',
+              },
+              accessToken: 'admin-memory-jwt',
+              expiresInSeconds: 900,
             },
-            accessToken: 'admin-memory-jwt',
-            expiresInSeconds: 900,
-          },
-          meta: { requestId: 'req_refresh' },
-        }),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse(200, {
-          success: true,
-          data: { loggedOut: true },
-          meta: { requestId: 'req_logout' },
-        }),
-      );
+            meta: { requestId: 'req_refresh' },
+          }),
+        );
+      }
+      if (url.endsWith('/admin/dashboard')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              totalFoods: 32,
+              availableFoods: 30,
+              unavailableFoods: 2,
+              archivedFoods: 0,
+              categoryCount: 8,
+              totalOrders: 0,
+              pendingOrders: 0,
+              totalSimulatedRevenuePaise: 0,
+              totalCustomers: 1,
+              paymentMode: 'SIMULATION_ONLY',
+            },
+            meta: { requestId: 'req_dash' },
+          }),
+        );
+      }
+      if (url.endsWith('/auth/logout')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { loggedOut: true },
+            meta: { requestId: 'req_logout' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     render(

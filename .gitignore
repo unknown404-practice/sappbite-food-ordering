@@ -13,7 +13,7 @@ build/
 
 # Uploaded user content (local development only)
 apps/api/uploads/
-uploads/
+/uploads/
 
 # Logs
 logs/

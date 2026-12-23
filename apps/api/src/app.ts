@@ -3,12 +3,15 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
+import { resolveUploadDir } from './config/env.js';
 import { createLogger } from './infrastructure/logger.js';
 import { AppError, createErrorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { getRequestId, requestIdMiddleware } from './middleware/request-id.js';
 import { createAuthRouter, type CreateAuthRouterOptions } from './modules/auth/auth.routes.js';
 import type { AuthTokenConfig } from './modules/auth/tokens.js';
+import { createAdminFoodsRouter } from './modules/foods/admin-foods.routes.js';
 import { createFoodsRouter } from './modules/foods/foods.routes.js';
+import { createUploadsRouter } from './modules/uploads/uploads.routes.js';
 import { createHealthRouter } from './routes/health.js';
 
 const TEST_FALLBACK_AUTH_CONFIG: AuthTokenConfig = {
@@ -26,6 +29,8 @@ export interface CreateAppOptions {
   logger?: Logger;
   auth?: AuthTokenConfig;
   authRateLimitMax?: CreateAuthRouterOptions['rateLimitMax'];
+  uploadDir?: string;
+  maxUploadBytes?: number;
   registerExtraRoutes?: (app: Express, authConfig: AuthTokenConfig) => void;
 }
 
@@ -83,6 +88,9 @@ export function createApp(options: CreateAppOptions): Express {
       return TEST_FALLBACK_AUTH_CONFIG;
     })();
 
+  const uploadDir = options.uploadDir ?? resolveUploadDir('uploads');
+  const maxUploadBytes = options.maxUploadBytes ?? 5_242_880;
+
   app.use(API_PREFIX, createHealthRouter(options.environment));
   app.use(
     API_PREFIX,
@@ -93,6 +101,8 @@ export function createApp(options: CreateAppOptions): Express {
     }),
   );
   app.use(API_PREFIX, createFoodsRouter());
+  app.use(API_PREFIX, createAdminFoodsRouter({ authConfig, uploadDir }));
+  app.use(API_PREFIX, createUploadsRouter({ authConfig, uploadDir, maxUploadBytes }));
 
   if (options.registerExtraRoutes) {
     options.registerExtraRoutes(app, authConfig);
