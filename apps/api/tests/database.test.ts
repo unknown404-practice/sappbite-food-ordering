@@ -134,4 +134,25 @@ describe('database connection lifecycle and logger redaction', () => {
     expect(output).not.toContain('sid=xyz');
     expect(output).toContain('[REDACTED]');
   });
+
+  it('defaults dbName when URI omits a database path and preserves explicit URI db paths', async () => {
+    const connectSpy = vi.spyOn(mongoose, 'connect').mockResolvedValue(mongoose);
+
+    await connectDatabase('mongodb+srv://user:pass@cluster.example.net/?retryWrites=true', {
+      logger: createLogger('silent'),
+    });
+    expect(connectSpy).toHaveBeenLastCalledWith(
+      'mongodb+srv://user:pass@cluster.example.net/?retryWrites=true',
+      expect.objectContaining({ dbName: 'sappbite_test' }),
+    );
+
+    await disconnectDatabase();
+    connectSpy.mockClear();
+
+    await connectDatabase('mongodb://127.0.0.1:27017/custom_db', {
+      logger: createLogger('silent'),
+    });
+    const secondOptions = connectSpy.mock.calls[0]?.[1] as Record<string, unknown> | undefined;
+    expect(secondOptions?.['dbName']).toBeUndefined();
+  });
 });

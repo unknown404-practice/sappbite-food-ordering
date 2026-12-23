@@ -6,7 +6,34 @@ export interface ConnectDatabaseOptions {
   maxAttempts?: number;
   baseDelayMs?: number;
   serverSelectionTimeoutMS?: number;
+  dbName?: string;
   logger?: Logger;
+}
+
+function hasDatabaseNameInUri(uri: string): boolean {
+  const schemeIndex = uri.indexOf('://');
+  if (schemeIndex === -1) {
+    return false;
+  }
+  const withoutScheme = uri.slice(schemeIndex + 3);
+  const queryIndex = withoutScheme.indexOf('?');
+  const authorityAndPath = queryIndex === -1 ? withoutScheme : withoutScheme.slice(0, queryIndex);
+  const slashIndex = authorityAndPath.indexOf('/');
+  if (slashIndex === -1) {
+    return false;
+  }
+  const dbSegment = authorityAndPath.slice(slashIndex + 1).trim();
+  return dbSegment.length > 0;
+}
+
+function resolveDbName(uri: string, explicitDbName?: string): string | undefined {
+  if (explicitDbName) {
+    return explicitDbName;
+  }
+  if (hasDatabaseNameInUri(uri)) {
+    return undefined;
+  }
+  return process.env['NODE_ENV'] === 'test' ? 'sappbite_test' : 'sappbite_dev';
 }
 
 const READY_STATE_MAP: Record<number, DatabaseReadiness> = {
@@ -93,7 +120,9 @@ export async function connectDatabase(
         throw new Error('MongoDB connection aborted due to disconnect.');
       }
       try {
+        const dbName = resolveDbName(uri, options.dbName);
         return await mongoose.connect(uri, {
+          ...(dbName ? { dbName } : {}),
           serverSelectionTimeoutMS,
           connectTimeoutMS: 10_000,
           maxPoolSize: 10,

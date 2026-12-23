@@ -36,13 +36,34 @@ interface LeanUserRecord extends UserDocument {
   _id: Types.ObjectId;
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
+function isDuplicateEmailError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const candidate = error as {
+    code?: unknown;
+    keyPattern?: unknown;
+    keyValue?: unknown;
+    message?: unknown;
+  };
+  if (candidate.code !== 11000) {
+    return false;
+  }
+  if (
+    candidate.keyPattern &&
+    typeof candidate.keyPattern === 'object' &&
+    'emailNormalized' in candidate.keyPattern
+  ) {
+    return true;
+  }
+  if (
+    candidate.keyValue &&
+    typeof candidate.keyValue === 'object' &&
+    'emailNormalized' in candidate.keyValue
+  ) {
+    return true;
+  }
+  return typeof candidate.message === 'string' && candidate.message.includes('emailNormalized');
 }
 
 export function toUserDto(user: LeanUserRecord): UserDto {
@@ -120,7 +141,7 @@ export async function registerCustomer(
     });
     createdUser = doc.toObject();
   } catch (error) {
-    if (isDuplicateKeyError(error)) {
+    if (isDuplicateEmailError(error)) {
       throw new AppError(409, 'EMAIL_ALREADY_EXISTS', 'An account with this email already exists.');
     }
     throw error;

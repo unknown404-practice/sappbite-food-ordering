@@ -64,4 +64,29 @@ export function resolveApiBaseUrl(rawValue?: string): string {
   );
 }
 
-export const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+function alignLoopbackApiBaseUrl(apiBaseUrl: string): string {
+  if (typeof window === 'undefined' || !HTTP_SCHEME_PREFIX_PATTERN.test(apiBaseUrl)) {
+    return apiBaseUrl;
+  }
+  const pageHost = window.location.hostname;
+  if (pageHost !== 'localhost' && pageHost !== '127.0.0.1') {
+    return apiBaseUrl;
+  }
+  try {
+    const parsed = new URL(apiBaseUrl);
+    if (
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+      parsed.hostname !== pageHost
+    ) {
+      parsed.hostname = pageHost;
+      return parsed.toString().replace(/\/+$/, '');
+    }
+  } catch {
+    // Keep original URL if parsing fails.
+  }
+  return apiBaseUrl;
+}
+
+export const API_BASE_URL = alignLoopbackApiBaseUrl(
+  resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL),
+);

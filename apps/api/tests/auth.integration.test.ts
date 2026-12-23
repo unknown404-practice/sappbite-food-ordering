@@ -406,4 +406,28 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
     const secondLogout = await request(logoutLimitedApp).post('/api/v1/auth/logout');
     expect(secondLogout.status).toBe(429);
   });
+
+  it('allows loopback counterpart origins in development mode while blocking untrusted origins', async () => {
+    const devApp = createApp({
+      environment: 'development',
+      allowedOrigins: ['http://localhost:5174', 'http://localhost:5175'],
+      auth: {
+        accessSecret: 'dev-test-access-secret-minimum-32-chars',
+        issuer: 'sappbite-api',
+        audience: 'sappbite-clients',
+        accessTtlSeconds: 900,
+        refreshSecret: 'dev-test-refresh-secret-minimum-32-chars',
+        refreshTtlDays: 7,
+      },
+    });
+
+    const allowedLoopback = await request(devApp)
+      .get('/api/v1/health')
+      .set('Origin', 'http://127.0.0.1:5175');
+    expect(allowedLoopback.status).toBe(200);
+    expect(allowedLoopback.headers['access-control-allow-origin']).toBe('http://127.0.0.1:5175');
+
+    const denied = await request(devApp).get('/api/v1/health').set('Origin', 'http://evil.example');
+    expect(denied.status).toBe(403);
+  });
 });
