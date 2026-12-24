@@ -110,8 +110,6 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       });
     } catch {
       // Local session is already cleared; ignore transient logout network errors.
-    } finally {
-      setAccessToken(null);
     }
   }, []);
 

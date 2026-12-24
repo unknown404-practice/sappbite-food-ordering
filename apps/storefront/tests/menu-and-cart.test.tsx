@@ -820,4 +820,106 @@ describe('Storefront Menu Discovery & Cart Experience', () => {
       expect(screen.getByLabelText('1 items in cart')).toBeInTheDocument();
     });
   });
+
+  it('preserves menu filter URL on login redirect and keeps HomePage quick-view open on error', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session' },
+            meta: { requestId: 'req_ref_none' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/auth/login') && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { user: CUSTOMER_USER, accessToken: 'tok_redirect', expiresInSeconds: 900 },
+            meta: { requestId: 'req_login_redir' },
+          }),
+        );
+      }
+
+      if (url.includes('/foods')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD],
+              pagination: {
+                page: 1,
+                pageSize: 12,
+                totalItems: 1,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_foods_redir' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart') && method === 'GET') {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: makeCartDto(0),
+            meta: { requestId: 'req_cart_redir' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart/items') && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse(409, {
+            success: false,
+            error: { code: 'FOOD_UNAVAILABLE', message: 'Kitchen just sold out.' },
+            meta: { requestId: 'req_add_fail' },
+          }),
+        );
+      }
+
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/menu?category=Salad']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Greek Garden Salad');
+    fireEvent.click(screen.getByRole('button', { name: /add to cart/i }));
+
+    // Redirected to login; signing in must return to /menu?category=Salad (not /)
+    await screen.findByRole('heading', { name: /sign in to sappbite/i });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'alice@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password123' } });
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    await screen.findByRole('heading', { name: /^menu$/i });
+    expect(screen.getByRole('button', { name: 'Salad' })).toHaveClass('filter-pill-active');
+
+    // Navigate to Home, open Quick View, and verify failed Add to Cart keeps dialog open
+    fireEvent.click(screen.getByRole('link', { name: /^home$/i }));
+    await screen.findByRole('heading', { name: /honest kitchen craft/i });
+    fireEvent.click(screen.getByRole('button', { name: /view details for greek garden salad/i }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+
+    const addButtons = screen.getAllByRole('button', { name: /add to cart/i });
+    fireEvent.click(addButtons[addButtons.length - 1]!);
+
+    await screen.findByText('Kitchen just sold out.');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
 });

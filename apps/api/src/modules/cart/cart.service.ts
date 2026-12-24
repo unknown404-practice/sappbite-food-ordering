@@ -287,7 +287,7 @@ export async function updateCartItemQuantity(
   if (!food) {
     await CartModel.updateOne(
       { userId: userObjectId },
-      { $pull: { items: { foodId: foodObjectId } } },
+      { $pull: { items: { foodId: foodObjectId } }, $inc: { __v: 1 } },
     ).exec();
     throw new AppError(404, 'FOOD_NOT_FOUND', 'Food item not found.');
   }
@@ -325,7 +325,7 @@ export async function removeCartItem(userId: string, foodId: string): Promise<Ca
 
   const updated = await CartModel.findOneAndUpdate(
     { userId: new Types.ObjectId(userId) },
-    { $pull: { items: { foodId: new Types.ObjectId(foodId) } } },
+    { $pull: { items: { foodId: new Types.ObjectId(foodId) } }, $inc: { __v: 1 } },
     { returnDocument: 'after' },
   ).exec();
 
@@ -335,7 +335,7 @@ export async function removeCartItem(userId: string, foodId: string): Promise<Ca
 export async function clearCustomerCart(userId: string): Promise<CartDto> {
   const updated = await CartModel.findOneAndUpdate(
     { userId: new Types.ObjectId(userId) },
-    { $set: { items: [] } },
+    { $set: { items: [] }, $inc: { __v: 1 } },
     { returnDocument: 'after' },
   ).exec();
 

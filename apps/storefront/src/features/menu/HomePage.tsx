@@ -42,63 +42,62 @@ export function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [quickViewFood, setQuickViewFood] = useState<FoodDto | null>(null);
 
-  const loadFeatured = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiRequest<FoodListData>('/foods?page=1&pageSize=6');
-      setFeatured(data.items);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to load featured dishes.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     void (async () => {
       try {
-        const data = await apiRequest<FoodListData>('/foods?page=1&pageSize=6');
-        if (!active) {
+        const data = await apiRequest<FoodListData>('/foods?page=1&pageSize=6', {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) {
           return;
         }
         setFeatured(data.items);
         setError(null);
       } catch (err) {
-        if (!active) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return;
         }
         setError(err instanceof ApiClientError ? err.message : 'Unable to load featured dishes.');
       } finally {
-        if (active) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
     })();
     return () => {
-      active = false;
+      controller.abort();
     };
+  }, [reloadToken]);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setReloadToken((n) => n + 1);
   }, []);
 
-  const handleAddToCart = async (food: FoodDto) => {
+  const handleAddToCart = async (food: FoodDto): Promise<boolean> => {
     if (authStatus !== 'authenticated') {
       showToast('Please sign in to add items to your cart.', 'info');
-      void navigate('/login', { state: { from: location } });
-      return;
+      void navigate('/login', { state: { from: `${location.pathname}${location.search}` } });
+      return false;
     }
     if (user?.role !== 'customer') {
       showToast('Only customer accounts can maintain a shopping cart.', 'error');
-      return;
+      return false;
     }
     try {
       await addItem(food.id, 1);
       showToast(`Added ${food.name} to your cart.`, 'success');
+      return true;
     } catch (err) {
       showToast(
         err instanceof ApiClientError ? err.message : 'Could not add item to cart.',
         'error',
       );
+      return false;
     }
   };
 
@@ -186,7 +185,7 @@ export function HomePage() {
           <ErrorState
             title="Could not load featured dishes"
             message={error}
-            onRetry={() => void loadFeatured()}
+            onRetry={handleRetry}
           />
         ) : featured.length === 0 ? (
           <p className="muted-copy">No dishes are currently listed.</p>
@@ -226,7 +225,11 @@ export function HomePage() {
                 isLoading={pendingFoodIds.has(quickViewFood.id)}
                 onClick={() => {
                   const target = quickViewFood;
-                  void handleAddToCart(target).then(() => setQuickViewFood(null));
+                  void handleAddToCart(target).then((ok) => {
+                    if (ok) {
+                      setQuickViewFood(null);
+                    }
+                  });
                 }}
               >
                 {quickViewFood.isAvailable ? 'Add to cart' : 'Unavailable'}

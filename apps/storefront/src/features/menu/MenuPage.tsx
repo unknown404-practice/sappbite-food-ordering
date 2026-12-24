@@ -175,7 +175,7 @@ export function MenuPage() {
   const handleAddToCart = async (food: FoodDto, quantity = 1) => {
     if (authStatus !== 'authenticated') {
       showToast('Please sign in to add items to your cart.', 'info');
-      void navigate('/login', { state: { from: location } });
+      void navigate('/login', { state: { from: `${location.pathname}${location.search}` } });
       return false;
     }
     if (user?.role !== 'customer') {
