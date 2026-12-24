@@ -1,4 +1,3 @@
-import { SIMULATION_NOTICE } from '@sappbite/contracts';
 import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminAuthProvider } from '../features/auth/AuthContext';
 import { useAdminAuth } from '../features/auth/auth-context';
@@ -26,10 +25,6 @@ function AdminShell() {
 
   return (
     <div className="admin-shell">
-      <div className="sim-banner" role="note">
-        {SIMULATION_NOTICE}
-      </div>
-
       <header className="admin-header">
         <div className="admin-header-inner">
           <div className="admin-brand-group">

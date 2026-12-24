@@ -1,4 +1,3 @@
-import { SIMULATION_NOTICE } from '@sappbite/contracts';
 import { Link, Route, Routes } from 'react-router-dom';
 import { Footer } from '../components/Footer';
 import { Header } from '../components/Header';
@@ -30,10 +29,6 @@ function NotFoundPage() {
 function StorefrontShell() {
   return (
     <div className="site-shell">
-      <div className="sim-banner" role="note">
-        {SIMULATION_NOTICE}
-      </div>
-
       <Header />
 
       <main className="main-content">

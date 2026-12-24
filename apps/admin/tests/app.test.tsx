@@ -48,7 +48,7 @@ describe('Admin shell & auth', () => {
     expect(screen.getByLabelText(/email/i)).toBeEnabled();
     expect(screen.getByLabelText(/password/i)).toBeEnabled();
     expect(screen.getByRole('button', { name: /sign in/i })).toBeEnabled();
-    expect(screen.getByText(/SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED/i)).toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
   it('rejects customer accounts from signing into the admin console', async () => {
