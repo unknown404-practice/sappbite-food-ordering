@@ -140,12 +140,21 @@ Date: `2026-12-23` (branch: `feat/day-04-catalog-admin`)
 
 ## Day 5 — Customer storefront, menu discovery, and cart experience
 
-| Task ID    | Description                            | Status    | Evidence / Notes |
-| ---------- | -------------------------------------- | --------- | ---------------- |
-| `TASK-5.1` | Design system and visual direction     | `PENDING` |                  |
-| `TASK-5.2` | Customer home and menu discovery pages | `PENDING` |                  |
-| `TASK-5.3` | Server-backed cart API                 | `PENDING` |                  |
-| `TASK-5.4` | Cart and navigation UI                 | `PENDING` |                  |
+| Task ID    | Description                            | Status     | Evidence / Notes                                                                                                                                |
+| ---------- | -------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TASK-5.1` | Design system and visual direction     | `COMPLETE` | Warm Editorial Bistro tokens, reduced-motion CSS, 8 local SVG category food assets, `Header`/`Footer`/UI primitives (`Button`/`Dialog`/etc.)    |
+| `TASK-5.2` | Customer home and menu discovery pages | `COMPLETE` | `HomePage` & `MenuPage` connected to `GET /api/v1/foods`, category/search/availability filters, bounded load-more, Quick View, retryable errors |
+| `TASK-5.3` | Server-backed cart API                 | `COMPLETE` | `/api/v1/cart` GET/POST/PATCH/DELETE, customer RBAC, bounded qty (`1..50`), server paise pricing, stale/deleted food pruning, `.strict()` DTOs  |
+| `TASK-5.4` | Cart and navigation UI                 | `COMPLETE` | Header cart count pill, `CartProvider` with monotonic sequence guard, `CartPage` quantity controls, API pricing policy preview, empty state     |
+
+### Day 5 Verification Evidence
+
+Date: `2026-12-24` (branch: `feat/day-05-storefront-cart`)
+
+- **`format:check`, `lint`, `typecheck`, `test`, `build`:** All passed cleanly with zero ESLint errors/warnings.
+- **API integration tests (`mongodb-memory-server` 8.0.4 + Supertest):** Verified `401`/`403` RBAC across all 5 cart endpoints, add/deduplicated increment/update/remove/clear, cross-customer isolation, `409 FOOD_UNAVAILABLE` guards, bounded quantity & `.strict()` client-price rejection (`400`), server-calculated integer-paise subtotal/delivery/tax/total, and graceful pruning/flagging of deleted, soft-archived, and newly-unavailable foods in existing carts.
+- **Frontend component tests (`@sappbite/storefront`):** Verified seeded vs uploaded image asset resolution, `HomePage` featured dishes & retryable `ErrorState`, `MenuPage` category/search/availability filters, bounded load-more pagination, Quick View `Dialog`, disabled unavailable buttons, `CartPage` quantity/summary/clear flow, and monotonic sequence protection against stale `GET /cart` responses.
+- **Architecture deliverable:** Added `ADR-013` in `docs/DECISIONS.md`.
 
 ## Day 6 — Delivery details, pricing engine, order creation, and order history
 

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Artisan Dessert">
+  <defs>
+    <linearGradient id="bg-dessert" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fbf0eb" />
+      <stop offset="100%" stop-color="#f1ded5" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-dessert)" />
+  <ellipse cx="200" cy="236" rx="56" ry="12" fill="#d3b6aa" opacity="0.5" />
+  <rect x="192" y="180" width="16" height="50" rx="6" fill="#e5d5cd" />
+  <ellipse cx="200" cy="232" rx="44" ry="10" fill="#f7efe9" stroke="#d9c6bc" stroke-width="2" />
+  <path d="M132 136 C132 190, 268 190, 268 136 Z" fill="#fff9f5" stroke="#dfd0c8" stroke-width="3" />
+  <circle cx="180" cy="126" r="28" fill="#f4b6b8" />
+  <circle cx="220" cy="126" r="28" fill="#f7e3b5" />
+  <circle cx="200" cy="108" r="26" fill="#b84a5b" />
+  <path d="M196 82 C202 68, 218 68, 224 78 C214 86, 202 88, 196 82 Z" fill="#5e8d46" />
+  <circle cx="176" cy="110" r="6" fill="#7c2135" />
+  <circle cx="224" cy="114" r="5" fill="#7c2135" />
+</svg>

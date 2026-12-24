@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Artisan Pasta">
+  <defs>
+    <linearGradient id="bg-pasta" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f9efe3" />
+      <stop offset="100%" stop-color="#edd9c4" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-pasta)" />
+  <circle cx="200" cy="156" r="98" fill="#d4bfaa" opacity="0.45" />
+  <circle cx="200" cy="150" r="94" fill="#fffaf3" stroke="#e2d2be" stroke-width="3" />
+  <circle cx="200" cy="150" r="74" fill="#d8683a" opacity="0.22" />
+  <rect x="148" y="122" width="38" height="18" rx="9" transform="rotate(-18 167 131)" fill="#f0c472" stroke="#d49e46" stroke-width="2" />
+  <rect x="200" y="116" width="40" height="18" rx="9" transform="rotate(14 220 125)" fill="#f0c472" stroke="#d49e46" stroke-width="2" />
+  <rect x="166" y="148" width="42" height="18" rx="9" transform="rotate(8 187 157)" fill="#eab85e" stroke="#d49e46" stroke-width="2" />
+  <rect x="212" y="146" width="38" height="18" rx="9" transform="rotate(-22 231 155)" fill="#f0c472" stroke="#d49e46" stroke-width="2" />
+  <rect x="150" y="168" width="36" height="18" rx="9" transform="rotate(24 168 177)" fill="#eab85e" stroke="#d49e46" stroke-width="2" />
+  <rect x="196" y="172" width="40" height="18" rx="9" transform="rotate(-8 216 181)" fill="#f0c472" stroke="#d49e46" stroke-width="2" />
+  <circle cx="182" cy="138" r="10" fill="#c94b29" opacity="0.7" />
+  <circle cx="220" cy="164" r="11" fill="#c94b29" opacity="0.7" />
+  <ellipse cx="202" cy="146" rx="14" ry="8" transform="rotate(-25 202 146)" fill="#588b43" />
+  <ellipse cx="192" cy="166" rx="12" ry="7" transform="rotate(20 192 166)" fill="#6da056" />
+</svg>

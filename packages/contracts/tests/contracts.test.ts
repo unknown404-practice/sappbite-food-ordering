@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addCartItemRequestSchema,
   adminDashboardSummaryResponseSchema,
   adminFoodListQuerySchema,
   apiErrorResponseSchema,
   authMeResponseSchema,
   authSessionResponseSchema,
+  CART_MAX_ITEM_QUANTITY,
+  cartResponseSchema,
   createFoodRequestSchema,
+  DEFAULT_PRICING_POLICY,
   deleteFoodResponseSchema,
   FOOD_CATEGORIES,
   foodDetailResponseSchema,
@@ -24,6 +28,7 @@ import {
   SIMULATION_NOTICE,
   SIMULATION_PROVIDER,
   slugifyFoodName,
+  updateCartItemRequestSchema,
   updateFoodAvailabilityRequestSchema,
   updateFoodRequestSchema,
   uploadedFoodImageResponseSchema,
@@ -408,6 +413,85 @@ describe('@sappbite/contracts', () => {
           paymentMode: 'SIMULATION_ONLY',
         },
         meta: { requestId: 'req_dash_1' },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('validates cart item mutations and rejects client-supplied pricing fields', () => {
+    const validAdd = addCartItemRequestSchema.safeParse({
+      foodId: '65f0c1a9c4b0e1234567890a',
+    });
+    expect(validAdd.success).toBe(true);
+    if (validAdd.success) {
+      expect(validAdd.data.quantity).toBe(1);
+    }
+
+    expect(
+      addCartItemRequestSchema.safeParse({
+        foodId: 'not-an-object-id',
+        quantity: 1,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      addCartItemRequestSchema.safeParse({
+        foodId: '65f0c1a9c4b0e1234567890a',
+        quantity: 0,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      addCartItemRequestSchema.safeParse({
+        foodId: '65f0c1a9c4b0e1234567890a',
+        quantity: CART_MAX_ITEM_QUANTITY + 1,
+      }).success,
+    ).toBe(false);
+
+    // Rejects client-supplied price/total fields via .strict()
+    expect(
+      addCartItemRequestSchema.safeParse({
+        foodId: '65f0c1a9c4b0e1234567890a',
+        quantity: 2,
+        pricePaise: 100,
+      }).success,
+    ).toBe(false);
+
+    expect(updateCartItemRequestSchema.safeParse({ quantity: 3 }).success).toBe(true);
+    expect(updateCartItemRequestSchema.safeParse({ quantity: 1.5 }).success).toBe(false);
+
+    expect(
+      cartResponseSchema.safeParse({
+        success: true,
+        data: {
+          items: [
+            {
+              foodId: '65f0c1a9c4b0e1234567890a',
+              name: 'Greek Garden Salad',
+              slug: 'greek-garden-salad',
+              category: 'Salad',
+              imageKey: 'salad-greek-garden',
+              unitPricePaise: 21900,
+              quantity: 2,
+              lineTotalPaise: 43800,
+              isAvailable: true,
+            },
+          ],
+          itemCount: 2,
+          distinctItemCount: 1,
+          hasUnavailableItems: false,
+          notices: [],
+          pricing: {
+            subtotalPaise: 43800,
+            deliveryFeePaise: DEFAULT_PRICING_POLICY.deliveryFeePaise,
+            taxPaise: 2190,
+            discountPaise: 0,
+            totalPaise: 49990,
+            currency: 'INR',
+          },
+          pricingPolicy: DEFAULT_PRICING_POLICY,
+          updatedAt: '2026-12-24T00:00:00.000Z',
+        },
+        meta: { requestId: 'req_cart_1' },
       }).success,
     ).toBe(true);
   });

@@ -1,6 +1,6 @@
-import { resolveFoodImageUrl } from '@sappbite/contracts';
 import { useState } from 'react';
 import { API_BASE_URL } from '../lib/env';
+import { resolveStorefrontFoodImageSrc } from '../lib/food-assets';
 
 export interface FoodImageProps {
   imageKey: string;
@@ -17,7 +17,7 @@ export function FoodImage({
   width = 400,
   height = 300,
 }: FoodImageProps) {
-  const src = resolveFoodImageUrl(imageKey, API_BASE_URL);
+  const src = resolveStorefrontFoodImageSrc(imageKey, API_BASE_URL);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const hasError = !src || failedSrc === src;
 

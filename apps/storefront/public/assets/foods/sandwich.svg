@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Toasted Sandwich">
+  <defs>
+    <linearGradient id="bg-sandwich" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8f0e4" />
+      <stop offset="100%" stop-color="#ead9c1" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-sandwich)" />
+  <ellipse cx="200" cy="166" rx="116" ry="72" fill="#d2bfa9" opacity="0.45" />
+  <ellipse cx="200" cy="154" rx="112" ry="68" fill="#fffaf2" stroke="#dfd0bd" stroke-width="3" />
+  <polygon points="124,182 222,102 272,182" fill="#d89a52" stroke="#b6762e" stroke-width="3" stroke-linejoin="round" />
+  <polygon points="134,174 220,112 260,174" fill="#f7e3b5" />
+  <line x1="142" y1="168" x2="254" y2="168" stroke="#5e8d46" stroke-width="7" stroke-linecap="round" />
+  <line x1="148" y1="158" x2="248" y2="158" stroke="#d94f30" stroke-width="6" stroke-linecap="round" />
+  <line x1="156" y1="148" x2="240" y2="148" stroke="#f5cb5c" stroke-width="6" stroke-linecap="round" />
+</svg>

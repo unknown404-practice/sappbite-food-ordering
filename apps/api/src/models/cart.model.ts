@@ -43,7 +43,7 @@ const cartSchema = new Schema<CartDocument>(
       },
     },
   },
-  { timestamps: true },
+  { timestamps: true, optimisticConcurrency: true },
 );
 
 export const CartModel = model<CartDocument>('Cart', cartSchema);

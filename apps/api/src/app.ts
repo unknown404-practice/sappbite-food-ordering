@@ -9,6 +9,7 @@ import { AppError, createErrorHandler, notFoundHandler } from './middleware/erro
 import { getRequestId, requestIdMiddleware } from './middleware/request-id.js';
 import { createAuthRouter, type CreateAuthRouterOptions } from './modules/auth/auth.routes.js';
 import type { AuthTokenConfig } from './modules/auth/tokens.js';
+import { createCartRouter } from './modules/cart/cart.routes.js';
 import { createAdminFoodsRouter } from './modules/foods/admin-foods.routes.js';
 import { createFoodsRouter } from './modules/foods/foods.routes.js';
 import { createUploadsRouter } from './modules/uploads/uploads.routes.js';
@@ -129,6 +130,7 @@ export function createApp(options: CreateAppOptions): Express {
     }),
   );
   app.use(API_PREFIX, createFoodsRouter());
+  app.use(API_PREFIX, createCartRouter({ authConfig }));
   app.use(API_PREFIX, createAdminFoodsRouter({ authConfig, uploadDir }));
   app.use(API_PREFIX, createUploadsRouter({ authConfig, uploadDir, maxUploadBytes }));
 

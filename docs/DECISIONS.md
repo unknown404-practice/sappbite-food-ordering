@@ -95,3 +95,14 @@
 - **Context:** Admin food management requires uploading dish photos. Trusting client-provided MIME types, extensions, or filenames risks XSS (via SVG/HTML), path traversal, polyglot payloads, and broken historical order snapshots when food items are edited or deleted.
 - **Decision:** Buffer single-file uploads in memory via `multer@2.5.0` with strict `MAX_UPLOAD_BYTES` limits, validate file signatures (magic bytes) for JPEG, PNG, and WebP only, decode and re-encode with `sharp@0.35.6` (`limitInputPixels: 25_000_000`, `animated: false`, EXIF stripped, bounded `1200×1200` WebP), write to `UPLOAD_DIR` (outside `src/`) using server-generated `food-<uuid>.webp` keys with path-containment checks, and serve via `GET /api/v1/uploads/foods/:imageKey` with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, and `Cross-Origin-Resource-Policy: cross-origin`. Deleting or updating a food item never removes an image referenced by `OrderModel` snapshots, and foods referenced by orders are soft-archived (`isActive: false`, `isAvailable: false`) instead of hard-deleted.
 - **Consequences:** Spoofed SVGs/executables and oversized/traversal requests are rejected deterministically, and historical order snapshots remain intact across catalog edits.
+
+## ADR-013: Storefront Design System, Local Demo Food Assets, and Server-Calculated Cart Pricing
+
+- **Date:** 2026-12-24
+- **Status:** Accepted
+- **Context:** Day 5 requires a cohesive customer storefront connected to `GET /api/v1/foods` and a server-backed cart (`/api/v1/cart`) that never trusts browser prices or totals, while displaying seeded dishes without broken images.
+- **Decision:**
+  1. Adopt a single "Warm Editorial Bistro" design system (`#fcfaf6` alabaster background, `#b8421b` terracotta accent, Georgia serif headings, CSS custom properties, `@media (prefers-reduced-motion: reduce)`, and accessible UI primitives in `apps/storefront/src/components/`).
+  2. Store 8 lightweight, royalty-free local SVG category illustrations under `apps/storefront/public/assets/foods/` and map extensionless seeded `imageKey`s via `resolveStorefrontFoodImageSrc` while routing uploaded `imageKey`s (with file extensions) to `/api/v1/uploads/foods/:imageKey`.
+  3. Compute all cart pricing (`subtotalPaise`, `deliveryFeePaise`, `taxPaise`, `totalPaise`) strictly on the server in integer paise using `DEFAULT_PRICING_POLICY` (`deliveryFeePaise: 4000`, `taxRateBps: 500`), reject client-supplied monetary fields via `.strict()` Zod schemas, enforce customer RBAC + ownership (`req.auth.userId`), and prune deleted/archived items or flag unavailable items gracefully on `GET /api/v1/cart`.
+- **Consequences:** Seeded and uploaded dishes render reliably without external network dependencies, cart totals remain tamper-proof, and stale/unavailable catalog changes never crash customer carts.
