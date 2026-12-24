@@ -7,7 +7,7 @@ import {
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Types } from 'mongoose';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connectDatabase, disconnectDatabase } from '../src/infrastructure/database.js';
 import {
@@ -370,5 +370,116 @@ describe('Order creation, pricing, snapshots, idempotency, and order history (/a
       .set('Authorization', `Bearer ${adminToken}`);
     expect(badDateRes.status).toBe(400);
     expect((badDateRes.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+
+    // Duplicate/array query params (e.g. search=foo&search=bar) are rejected with 400 VALIDATION_ERROR
+    const arrayQueryRes = await request(app)
+      .get('/api/v1/admin/orders?search=foo&search=bar')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(arrayQueryRes.status).toBe(400);
+    expect((arrayQueryRes.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('prevents double-order race on concurrent POST /orders without Idempotency-Key', async () => {
+    const food = await FoodModel.findOne({ isActive: true, isAvailable: true }).exec();
+    expect(food).not.toBeNull();
+
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({ foodId: food!._id.toString(), quantity: 2 });
+
+    const [res1, res2] = await Promise.all([
+      request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({ deliveryAddress: VALID_DELIVERY_ADDRESS }),
+      request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({ deliveryAddress: VALID_DELIVERY_ADDRESS }),
+    ]);
+
+    const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 400]);
+    const failed = res1.status === 400 ? res1 : res2;
+    expect((failed.body as { error: { code: string } }).error.code).toBe('CART_EMPTY');
+    expect(await OrderModel.countDocuments({})).toBe(1);
+  });
+
+  it('deduplicates concurrent POST /orders with the same Idempotency-Key', async () => {
+    const food = await FoodModel.findOne({ isActive: true, isAvailable: true }).exec();
+    expect(food).not.toBeNull();
+
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({ foodId: food!._id.toString(), quantity: 1 });
+
+    const key = 'concurrent-idem-key-999';
+    const [res1, res2] = await Promise.all([
+      request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .set('Idempotency-Key', key)
+        .send({ deliveryAddress: VALID_DELIVERY_ADDRESS }),
+      request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .set('Idempotency-Key', key)
+        .send({ deliveryAddress: VALID_DELIVERY_ADDRESS }),
+    ]);
+
+    const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 201]);
+    expect((res1.body as { data: OrderDto }).data.id).toBe(
+      (res2.body as { data: OrderDto }).data.id,
+    );
+    expect(await OrderModel.countDocuments({})).toBe(1);
+  });
+
+  it('restores claimed cart on transient order.save() failure so idempotent retry succeeds', async () => {
+    const food = await FoodModel.findOne({ isActive: true, isAvailable: true }).exec();
+    expect(food).not.toBeNull();
+
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({ foodId: food!._id.toString(), quantity: 2 });
+
+    const saveSpy = vi
+      .spyOn(OrderModel.prototype, 'save')
+      .mockRejectedValueOnce(new Error('Transient database write failure'));
+
+    const key = 'transient-retry-key-123';
+    const firstRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .set('Idempotency-Key', key)
+      .send({ deliveryAddress: VALID_DELIVERY_ADDRESS });
+
+    saveSpy.mockRestore();
+
+    expect(firstRes.status).toBe(500);
+    expect(await OrderModel.countDocuments({})).toBe(0);
+
+    // Cart was restored after transient failure
+    const cartAfterFail = await request(app)
+      .get('/api/v1/cart')
+      .set('Authorization', `Bearer ${customerAToken}`);
+    expect((cartAfterFail.body as { data: { items: unknown[] } }).data.items).toHaveLength(1);
+
+    // Idempotent retry now succeeds and clears the cart
+    const retryRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .set('Idempotency-Key', key)
+      .send({ deliveryAddress: VALID_DELIVERY_ADDRESS });
+    expect(retryRes.status).toBe(201);
+    expect(await OrderModel.countDocuments({})).toBe(1);
+
+    const cartAfterRetry = await request(app)
+      .get('/api/v1/cart')
+      .set('Authorization', `Bearer ${customerAToken}`);
+    expect((cartAfterRetry.body as { data: { items: unknown[] } }).data.items).toHaveLength(0);
   });
 });

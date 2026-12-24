@@ -65,6 +65,7 @@ export function CheckoutPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const submittingRef = useRef(false);
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
 
   const updateField = (field: DeliveryFieldKey, value: string) => {
@@ -116,6 +117,9 @@ export function CheckoutPage() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submittingRef.current) {
+      return;
+    }
     setFormError(null);
 
     if (cart.hasUnavailableItems) {
@@ -140,6 +144,7 @@ export function CheckoutPage() {
       return;
     }
 
+    submittingRef.current = true;
     setFieldErrors({});
     setIsSubmitting(true);
 
@@ -170,6 +175,7 @@ export function CheckoutPage() {
         setFormError('Unable to create your order right now. Please try again.');
       }
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

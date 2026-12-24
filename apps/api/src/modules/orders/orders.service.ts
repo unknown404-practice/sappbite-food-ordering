@@ -72,6 +72,52 @@ export interface CreateOrderResult {
   created: boolean;
 }
 
+async function findIdempotentOrderResult(
+  userObjectId: Types.ObjectId,
+  idempotencyKey: string,
+  requestHash: string,
+): Promise<CreateOrderResult | null> {
+  const existing = await OrderModel.findOne({ userId: userObjectId, idempotencyKey }).lean().exec();
+  if (!existing) {
+    return null;
+  }
+  if (existing.idempotencyRequestHash !== requestHash) {
+    throw new AppError(
+      409,
+      'IDEMPOTENCY_KEY_CONFLICT',
+      'This Idempotency-Key was already used with different delivery details.',
+    );
+  }
+  return { order: toOrderDto(existing), created: false };
+}
+
+async function waitForConcurrentIdempotentOrder(
+  userObjectId: Types.ObjectId,
+  idempotencyKey: string,
+  requestHash: string,
+): Promise<CreateOrderResult | null> {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const found = await findIdempotentOrderResult(userObjectId, idempotencyKey, requestHash);
+    if (found) {
+      return found;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return null;
+}
+
+async function restoreClaimedCartBestEffort(
+  userObjectId: Types.ObjectId,
+  items: readonly { foodId: Types.ObjectId; quantity: number }[],
+): Promise<void> {
+  await CartModel.updateOne(
+    { userId: userObjectId, 'items.0': { $exists: false } },
+    { $set: { items }, $inc: { __v: 1 } },
+  )
+    .exec()
+    .catch(() => undefined);
+}
+
 export async function createOrderFromCart(
   userId: string,
   input: CreateOrderRequest,
@@ -83,90 +129,129 @@ export async function createOrderFromCart(
 
   // Check idempotency BEFORE checking cart so retries after cart-clear still replay cleanly
   if (idempotencyKey !== undefined) {
-    const existing = await OrderModel.findOne({ userId: userObjectId, idempotencyKey })
-      .lean()
-      .exec();
-    if (existing) {
-      if (existing.idempotencyRequestHash !== requestHash) {
-        throw new AppError(
-          409,
-          'IDEMPOTENCY_KEY_CONFLICT',
-          'This Idempotency-Key was already used with different delivery details.',
-        );
-      }
-      return { order: toOrderDto(existing), created: false };
+    const existingResult = await findIdempotentOrderResult(
+      userObjectId,
+      idempotencyKey,
+      requestHash,
+    );
+    if (existingResult) {
+      return existingResult;
     }
   }
 
-  const cart = await CartModel.findOne({ userId: userObjectId }).exec();
+  const cart = await CartModel.findOne({ userId: userObjectId }).lean().exec();
   if (!cart || cart.items.length === 0) {
     throw new AppError(400, 'CART_EMPTY', 'Your cart is empty. Add items before placing an order.');
   }
 
   const calculated = await calculateAuthoritativeOrderPricing(cart.items);
-  const now = new Date();
 
-  let savedOrder = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const order = new OrderModel({
-        orderNumber: generateOrderNumber(now),
-        userId: userObjectId,
-        items: calculated.items,
-        deliveryAddress: deliverySnapshot,
-        pricing: calculated.pricing,
-        currency: calculated.currency,
-        orderStatus: 'PENDING_PAYMENT',
-        paymentStatus: 'NOT_STARTED',
-        isPaymentSimulated: true,
-        ...(idempotencyKey !== undefined
-          ? { idempotencyKey, idempotencyRequestHash: requestHash }
-          : {}),
-        statusHistory: [
-          {
-            toStatus: 'PENDING_PAYMENT',
-            actorRole: 'customer',
-            actorId: userObjectId,
-            reason: 'Order created awaiting simulated payment',
-            changedAt: now,
-          },
-        ],
-      });
-      savedOrder = await order.save();
-      break;
-    } catch (error) {
-      if (!isMongoDuplicateKeyError(error)) {
-        throw error;
-      }
+  // Atomically claim and clear the cart before persisting the order so concurrent
+  // requests (even without an Idempotency-Key) cannot create duplicate orders.
+  const claimFilter: Record<string, unknown> = {
+    userId: userObjectId,
+    'items.0': { $exists: true },
+  };
+  if (typeof cart.__v === 'number') {
+    claimFilter['__v'] = cart.__v;
+  }
 
-      if (idempotencyKey !== undefined) {
-        const existing = await OrderModel.findOne({ userId: userObjectId, idempotencyKey })
-          .lean()
-          .exec();
-        if (existing) {
-          if (existing.idempotencyRequestHash !== requestHash) {
-            throw new AppError(
-              409,
-              'IDEMPOTENCY_KEY_CONFLICT',
-              'This Idempotency-Key was already used with different delivery details.',
-            );
-          }
-          return { order: toOrderDto(existing), created: false };
-        }
+  const claimedCart = await CartModel.findOneAndUpdate(
+    claimFilter,
+    { $set: { items: [] }, $inc: { __v: 1 } },
+    { returnDocument: 'before' },
+  )
+    .lean()
+    .exec();
+
+  if (!claimedCart) {
+    if (idempotencyKey !== undefined) {
+      const concurrentResult = await waitForConcurrentIdempotentOrder(
+        userObjectId,
+        idempotencyKey,
+        requestHash,
+      );
+      if (concurrentResult) {
+        return concurrentResult;
       }
-      // Otherwise retry with a new orderNumber
     }
+
+    const latestCart = await CartModel.findOne({ userId: userObjectId })
+      .select('items')
+      .lean()
+      .exec();
+    if (!latestCart || latestCart.items.length === 0) {
+      throw new AppError(
+        400,
+        'CART_EMPTY',
+        'Your cart is empty. Add items before placing an order.',
+      );
+    }
+    throw new AppError(
+      409,
+      'CART_MODIFIED',
+      'Your cart changed while placing your order. Please review your cart and try again.',
+    );
+  }
+
+  const now = new Date();
+  let savedOrder = null;
+
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const order = new OrderModel({
+          orderNumber: generateOrderNumber(now),
+          userId: userObjectId,
+          items: calculated.items,
+          deliveryAddress: deliverySnapshot,
+          pricing: calculated.pricing,
+          currency: calculated.currency,
+          orderStatus: 'PENDING_PAYMENT',
+          paymentStatus: 'NOT_STARTED',
+          isPaymentSimulated: true,
+          ...(idempotencyKey !== undefined
+            ? { idempotencyKey, idempotencyRequestHash: requestHash }
+            : {}),
+          statusHistory: [
+            {
+              toStatus: 'PENDING_PAYMENT',
+              actorRole: 'customer',
+              actorId: userObjectId,
+              reason: 'Order created awaiting simulated payment',
+              changedAt: now,
+            },
+          ],
+        });
+        savedOrder = await order.save();
+        break;
+      } catch (error) {
+        if (!isMongoDuplicateKeyError(error)) {
+          throw error;
+        }
+
+        if (idempotencyKey !== undefined) {
+          const existingResult = await findIdempotentOrderResult(
+            userObjectId,
+            idempotencyKey,
+            requestHash,
+          );
+          if (existingResult) {
+            return existingResult;
+          }
+        }
+        // Otherwise retry with a new orderNumber
+      }
+    }
+  } catch (error) {
+    await restoreClaimedCartBestEffort(userObjectId, claimedCart.items);
+    throw error;
   }
 
   if (!savedOrder) {
+    await restoreClaimedCartBestEffort(userObjectId, claimedCart.items);
     throw new AppError(500, 'ORDER_CREATION_FAILED', 'Unable to allocate a unique order number.');
   }
-
-  // Clear the customer cart ONLY after the pending-payment order is safely persisted.
-  await CartModel.updateOne(
-    { userId: userObjectId },
-    { $set: { items: [] }, $inc: { __v: 1 } },
-  ).exec();
 
   return {
     order: toOrderDto(savedOrder),

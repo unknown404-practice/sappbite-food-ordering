@@ -34,10 +34,11 @@ describe('Pricing service (unit)', () => {
     expect(calculateCartPricing(1010).taxPaise).toBe(51);
   });
 
-  it('rejects negative or non-integer subtotals', () => {
+  it('rejects negative, non-integer, or unsafe-integer subtotals', () => {
     expect(() => calculateCartPricing(-100)).toThrow(AppError);
     expect(() => calculateCartPricing(199.5)).toThrow(AppError);
     expect(() => calculateCartPricing(Number.NaN)).toThrow(AppError);
+    expect(() => calculateCartPricing(Number.MAX_SAFE_INTEGER)).toThrow(AppError);
   });
 
   it('rejects empty cart and invalid quantities before querying foods', async () => {
