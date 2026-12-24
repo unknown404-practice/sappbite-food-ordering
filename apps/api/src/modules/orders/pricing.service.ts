@@ -45,6 +45,14 @@ export function calculateCartPricing(subtotalPaise: number): CartPricing {
   const discountPaise = 0;
   const totalPaise = subtotalPaise + deliveryFeePaise + taxPaise - discountPaise;
 
+  if (!Number.isSafeInteger(totalPaise) || totalPaise < 0) {
+    throw new AppError(
+      400,
+      'INVALID_PRICING_SUBTOTAL',
+      'Calculated order total exceeds safe integer bounds.',
+    );
+  }
+
   return {
     subtotalPaise,
     deliveryFeePaise,
@@ -138,7 +146,17 @@ export async function calculateAuthoritativeOrderPricing(
     }
 
     const lineTotalPaise = food.pricePaise * entry.quantity;
+    if (!Number.isSafeInteger(lineTotalPaise) || lineTotalPaise <= 0) {
+      throw new AppError(500, 'INVALID_FOOD_PRICE', 'Food item has an invalid server price.');
+    }
     subtotalPaise += lineTotalPaise;
+    if (!Number.isSafeInteger(subtotalPaise)) {
+      throw new AppError(
+        400,
+        'INVALID_PRICING_SUBTOTAL',
+        'Order subtotal exceeds safe integer bounds.',
+      );
+    }
 
     items.push({
       foodId: food._id,
