@@ -67,8 +67,9 @@ export function resolveSafeUploadFilePath(uploadDir: string, imageKey: string): 
   }
 
   const uploadRoot = resolve(uploadDir);
+  const uploadPrefix = uploadRoot.endsWith(sep) ? uploadRoot : `${uploadRoot}${sep}`;
   const targetPath = resolve(uploadRoot, imageKey);
-  if (!targetPath.startsWith(uploadRoot + sep)) {
+  if (!targetPath.startsWith(uploadPrefix)) {
     throw new AppError(400, 'INVALID_IMAGE_KEY', 'The provided image key is not valid.');
   }
 
