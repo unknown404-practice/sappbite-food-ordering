@@ -19,19 +19,27 @@ interface ScopedErrorState {
   message: string | null;
 }
 
+interface ScopedPendingState {
+  ownerId: string;
+  foodIds: ReadonlySet<string>;
+}
+
+const EMPTY_PENDING_FOOD_IDS: ReadonlySet<string> = new Set();
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const { status: authStatus, user } = useAuth();
   const [cartState, setCartState] = useState<ScopedCartState | null>(null);
   const [statusState, setStatusState] = useState<ScopedStatusState | null>(null);
   const [errorState, setErrorState] = useState<ScopedErrorState | null>(null);
-  const [pendingFoodIds, setPendingFoodIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [isClearing, setIsClearing] = useState(false);
+  const [pendingState, setPendingState] = useState<ScopedPendingState | null>(null);
+  const [clearingOwnerId, setClearingOwnerId] = useState<string | null>(null);
 
   // Monotonic sequence prevents stale GET responses from clobbering newer state
   const stateSeqRef = useRef(0);
   // Serializes cart mutations so concurrent clicks on different items or clearCart never race
   const mutationQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const activeCustomerIdRef = useRef<string | null>(null);
+  const pendingCountsRef = useRef<Map<string, number>>(new Map());
 
   const customerId = authStatus === 'authenticated' && user?.role === 'customer' ? user.id : null;
 
@@ -68,19 +76,25 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     activeCustomerIdRef.current = customerId;
+    pendingCountsRef.current.clear();
     if (!customerId) {
       stateSeqRef.current += 1;
       return;
     }
 
-    let active = true;
+    const controller = new AbortController();
     const requestSeq = ++stateSeqRef.current;
 
     void (async () => {
+      setStatusState({ ownerId: customerId, status: 'loading' });
+      setErrorState({ ownerId: customerId, message: null });
       try {
-        const data = await apiRequest<CartDto>('/cart', { auth: true });
+        const data = await apiRequest<CartDto>('/cart', {
+          auth: true,
+          signal: controller.signal,
+        });
         if (
-          !active ||
+          controller.signal.aborted ||
           stateSeqRef.current !== requestSeq ||
           activeCustomerIdRef.current !== customerId
         ) {
@@ -91,7 +105,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setStatusState({ ownerId: customerId, status: 'ready' });
       } catch (err) {
         if (
-          !active ||
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === 'AbortError') ||
           stateSeqRef.current !== requestSeq ||
           activeCustomerIdRef.current !== customerId
         ) {
@@ -105,20 +120,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
     })();
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [customerId]);
 
-  const setFoodPending = useCallback((foodId: string, pending: boolean) => {
-    setPendingFoodIds((prev) => {
-      const next = new Set(prev);
-      if (pending) {
-        next.add(foodId);
-      } else {
-        next.delete(foodId);
-      }
-      return next;
-    });
+  const setFoodPending = useCallback((ownerId: string, foodId: string, pending: boolean) => {
+    if (activeCustomerIdRef.current !== ownerId) {
+      return;
+    }
+    const counts = pendingCountsRef.current;
+    const prevCount = counts.get(foodId) ?? 0;
+    const nextCount = pending ? prevCount + 1 : Math.max(0, prevCount - 1);
+    if (nextCount === 0) {
+      counts.delete(foodId);
+    } else {
+      counts.set(foodId, nextCount);
+    }
+    setPendingState({ ownerId, foodIds: new Set(counts.keys()) });
   }, []);
 
   const enqueueMutation = useCallback(<T,>(ownerId: string, task: () => Promise<T>): Promise<T> => {
@@ -141,7 +159,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return null;
       }
       const ownerId = customerId;
-      setFoodPending(foodId, true);
+      setFoodPending(ownerId, foodId, true);
       setErrorState({ ownerId, message: null });
       try {
         return await enqueueMutation(ownerId, async () => {
@@ -157,7 +175,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           return data;
         });
       } finally {
-        setFoodPending(foodId, false);
+        setFoodPending(ownerId, foodId, false);
       }
     },
     [customerId, enqueueMutation, setFoodPending],
@@ -169,7 +187,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return null;
       }
       const ownerId = customerId;
-      setFoodPending(foodId, true);
+      setFoodPending(ownerId, foodId, true);
       setErrorState({ ownerId, message: null });
       try {
         return await enqueueMutation(ownerId, async () => {
@@ -185,7 +203,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           return data;
         });
       } finally {
-        setFoodPending(foodId, false);
+        setFoodPending(ownerId, foodId, false);
       }
     },
     [customerId, enqueueMutation, setFoodPending],
@@ -197,7 +215,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return null;
       }
       const ownerId = customerId;
-      setFoodPending(foodId, true);
+      setFoodPending(ownerId, foodId, true);
       setErrorState({ ownerId, message: null });
       try {
         return await enqueueMutation(ownerId, async () => {
@@ -212,7 +230,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           return data;
         });
       } finally {
-        setFoodPending(foodId, false);
+        setFoodPending(ownerId, foodId, false);
       }
     },
     [customerId, enqueueMutation, setFoodPending],
@@ -223,7 +241,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return null;
     }
     const ownerId = customerId;
-    setIsClearing(true);
+    setClearingOwnerId(ownerId);
     setErrorState({ ownerId, message: null });
     try {
       return await enqueueMutation(ownerId, async () => {
@@ -238,7 +256,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return data;
       });
     } finally {
-      setIsClearing(false);
+      setClearingOwnerId((prev) => (prev === ownerId ? null : prev));
     }
   }, [customerId, enqueueMutation]);
 
@@ -250,6 +268,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
       : 'loading';
   const effectiveError =
     customerId && errorState?.ownerId === customerId ? errorState.message : null;
+  const effectivePendingFoodIds =
+    customerId && pendingState?.ownerId === customerId
+      ? pendingState.foodIds
+      : EMPTY_PENDING_FOOD_IDS;
+  const effectiveIsClearing = customerId !== null && clearingOwnerId === customerId;
 
   const value = useMemo(
     () => ({
@@ -257,8 +280,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       status: effectiveStatus,
       error: effectiveError,
       itemCount: effectiveCart?.itemCount ?? 0,
-      pendingFoodIds,
-      isClearing,
+      pendingFoodIds: effectivePendingFoodIds,
+      isClearing: effectiveIsClearing,
       refreshCart,
       addItem,
       updateQuantity,
@@ -269,8 +292,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       effectiveCart,
       effectiveStatus,
       effectiveError,
-      pendingFoodIds,
-      isClearing,
+      effectivePendingFoodIds,
+      effectiveIsClearing,
       refreshCart,
       addItem,
       updateQuantity,

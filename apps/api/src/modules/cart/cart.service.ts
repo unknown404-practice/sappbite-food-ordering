@@ -190,6 +190,18 @@ async function normalizeAndBuildCartDto(cart: HydratedCart | null): Promise<Cart
   };
 }
 
+async function normalizeSavedCartWithRetry(
+  userObjectId: Types.ObjectId,
+  initialCart: HydratedCart,
+): Promise<CartDto> {
+  let candidate: HydratedCart | null = initialCart;
+  return withCartConcurrencyRetry(async () => {
+    const target = candidate ?? (await CartModel.findOne({ userId: userObjectId }).exec());
+    candidate = null;
+    return normalizeAndBuildCartDto(target);
+  });
+}
+
 export async function getCustomerCart(userId: string): Promise<CartDto> {
   return withCartConcurrencyRetry(async () => {
     const cart = await CartModel.findOne({ userId: new Types.ObjectId(userId) }).exec();
@@ -268,7 +280,7 @@ export async function addCartItem(userId: string, input: AddCartItemRequest): Pr
   };
 
   const saved = await withCartConcurrencyRetry(attemptUpsert);
-  return normalizeAndBuildCartDto(saved);
+  return normalizeSavedCartWithRetry(userObjectId, saved);
 }
 
 export async function updateCartItemQuantity(
@@ -286,8 +298,8 @@ export async function updateCartItemQuantity(
   const food = await FoodModel.findOne({ _id: foodObjectId, isActive: true }).lean().exec();
   if (!food) {
     await CartModel.updateOne(
-      { userId: userObjectId },
-      { $pull: { items: { foodId: foodObjectId } } },
+      { userId: userObjectId, 'items.foodId': foodObjectId },
+      { $pull: { items: { foodId: foodObjectId } }, $inc: { __v: 1 } },
     ).exec();
     throw new AppError(404, 'FOOD_NOT_FOUND', 'Food item not found.');
   }
@@ -315,7 +327,7 @@ export async function updateCartItemQuantity(
     return cart.save();
   });
 
-  return normalizeAndBuildCartDto(saved);
+  return normalizeSavedCartWithRetry(userObjectId, saved);
 }
 
 export async function removeCartItem(userId: string, foodId: string): Promise<CartDto> {
@@ -323,21 +335,25 @@ export async function removeCartItem(userId: string, foodId: string): Promise<Ca
     throw new AppError(400, 'INVALID_FOOD_ID', 'The provided food ID is not valid.');
   }
 
-  const updated = await CartModel.findOneAndUpdate(
-    { userId: new Types.ObjectId(userId) },
-    { $pull: { items: { foodId: new Types.ObjectId(foodId) } } },
-    { returnDocument: 'after' },
-  ).exec();
+  return withCartConcurrencyRetry(async () => {
+    const updated = await CartModel.findOneAndUpdate(
+      { userId: new Types.ObjectId(userId) },
+      { $pull: { items: { foodId: new Types.ObjectId(foodId) } }, $inc: { __v: 1 } },
+      { returnDocument: 'after' },
+    ).exec();
 
-  return normalizeAndBuildCartDto(updated);
+    return normalizeAndBuildCartDto(updated);
+  });
 }
 
 export async function clearCustomerCart(userId: string): Promise<CartDto> {
-  const updated = await CartModel.findOneAndUpdate(
-    { userId: new Types.ObjectId(userId) },
-    { $set: { items: [] } },
-    { returnDocument: 'after' },
-  ).exec();
+  return withCartConcurrencyRetry(async () => {
+    const updated = await CartModel.findOneAndUpdate(
+      { userId: new Types.ObjectId(userId) },
+      { $set: { items: [] }, $inc: { __v: 1 } },
+      { returnDocument: 'after' },
+    ).exec();
 
-  return normalizeAndBuildCartDto(updated);
+    return normalizeAndBuildCartDto(updated);
+  });
 }

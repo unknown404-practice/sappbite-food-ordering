@@ -360,4 +360,87 @@ describe('Server-backed Cart API (/api/v1/cart)', () => {
     expect(finalCart.items.find((i) => i.foodId === food1._id.toString())?.quantity).toBe(3);
     expect(finalCart.items.find((i) => i.foodId === food2._id.toString())?.quantity).toBe(2);
   });
+
+  it('increments __v on removeCartItem and clearCustomerCart to preserve optimistic concurrency', async () => {
+    const food = await FoodModel.findOne({ isActive: true, isAvailable: true }).lean().exec();
+    expect(food).not.toBeNull();
+    const foodId = food!._id.toString();
+
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({ foodId, quantity: 1 })
+      .expect(200);
+
+    const beforeRemove = await CartModel.findOne({}).lean().exec();
+    const v0 = beforeRemove?.__v ?? 0;
+
+    await request(app)
+      .delete(`/api/v1/cart/items/${foodId}`)
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .expect(200);
+
+    const afterRemove = await CartModel.findOne({}).lean().exec();
+    expect(afterRemove?.__v).toBeGreaterThan(v0);
+
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({ foodId, quantity: 2 })
+      .expect(200);
+
+    const beforeClear = await CartModel.findOne({}).lean().exec();
+    const vBeforeClear = beforeClear?.__v ?? 0;
+
+    await request(app)
+      .delete('/api/v1/cart')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .expect(200);
+
+    const afterClear = await CartModel.findOne({}).lean().exec();
+    expect(afterClear?.__v).toBeGreaterThan(vBeforeClear);
+  });
+
+  it('handles concurrent removeCartItem and addCartItem while normalizing an archived item without VersionError', async () => {
+    const foods = await FoodModel.find({ isActive: true, isAvailable: true })
+      .limit(3)
+      .lean()
+      .exec();
+    expect(foods).toHaveLength(3);
+    const [archivedFood, keptFood, addedFood] = foods as [
+      (typeof foods)[number],
+      (typeof foods)[number],
+      (typeof foods)[number],
+    ];
+
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({ foodId: archivedFood._id.toString(), quantity: 1 })
+      .expect(200);
+
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({ foodId: keptFood._id.toString(), quantity: 1 })
+      .expect(200);
+
+    // Archive one food so normalizeAndBuildCartDto must persist pruning
+    await FoodModel.updateOne({ _id: archivedFood._id }, { $set: { isActive: false } }).exec();
+
+    const [removeRes, addRes, getRes] = await Promise.all([
+      request(app)
+        .delete(`/api/v1/cart/items/${keptFood._id.toString()}`)
+        .set('Authorization', `Bearer ${customerAToken}`),
+      request(app)
+        .post('/api/v1/cart/items')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({ foodId: addedFood._id.toString(), quantity: 1 }),
+      request(app).get('/api/v1/cart').set('Authorization', `Bearer ${customerAToken}`),
+    ]);
+
+    expect(removeRes.status).toBe(200);
+    expect(addRes.status).toBe(200);
+    expect(getRes.status).toBe(200);
+  });
 });
