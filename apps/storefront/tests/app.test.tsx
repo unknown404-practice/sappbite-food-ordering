@@ -48,6 +48,10 @@ describe('Storefront shell', () => {
 
     expect(screen.getByRole('heading', { name: /honest kitchen craft/i })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: /primary navigation/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /admin console/i })).toHaveAttribute(
+      'href',
+      'http://localhost:5175',
+    );
     expect(screen.getByText(/SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED/i)).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /popular on the menu/i })).toBeInTheDocument();

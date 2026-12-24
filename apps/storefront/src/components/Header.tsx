@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/auth-context';
 import { useCart } from '../features/cart/cart-context';
+import { ADMIN_CONSOLE_URL } from '../lib/env';
 
 export function Header() {
   const { status, user, logout } = useAuth();
@@ -76,6 +77,26 @@ export function Header() {
               </NavLink>
             </div>
           )}
+
+          <a className="nav-portal-link" href={ADMIN_CONSOLE_URL} onClick={closeMenu}>
+            <span>Admin Console</span>
+            <svg
+              className="nav-portal-icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+              width="13"
+              height="13"
+            >
+              <path
+                d="M4.5 11.5L11.5 4.5M11.5 4.5H6M11.5 4.5V10"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </a>
         </nav>
       </div>
     </header>

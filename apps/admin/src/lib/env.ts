@@ -1,4 +1,5 @@
 export const DEFAULT_API_BASE_URL = 'http://localhost:4001/api/v1';
+export const DEFAULT_STOREFRONT_URL = 'http://localhost:5174';
 
 const HTTP_SCHEME_PREFIX_PATTERN = /^https?:\/\//i;
 
@@ -12,16 +13,21 @@ function hasControlOrWhitespace(value: string): boolean {
   return false;
 }
 
-export function resolveApiBaseUrl(rawValue?: string): string {
+function resolveHttpUrl(
+  rawValue: string | undefined,
+  defaultValue: string,
+  envName: string,
+  allowRelative: boolean,
+): string {
   const trimmed = rawValue?.trim();
   if (!trimmed) {
-    return DEFAULT_API_BASE_URL;
+    return defaultValue;
   }
 
   const normalized = trimmed.replace(/\/+$/, '');
   if (!normalized) {
     throw new Error(
-      `Invalid VITE_API_BASE_URL "${trimmed}". Expected an http(s) URL or a relative path starting with "/".`,
+      `Invalid ${envName} "${trimmed}". Expected an http(s) URL${allowRelative ? ' or a relative path starting with "/"' : ''}.`,
     );
   }
 
@@ -32,7 +38,7 @@ export function resolveApiBaseUrl(rawValue?: string): string {
     normalized.includes('#');
 
   if (!hasForbiddenChars) {
-    if (normalized.startsWith('/')) {
+    if (allowRelative && normalized.startsWith('/')) {
       if (!normalized.startsWith('//')) {
         return normalized;
       }
@@ -60,20 +66,28 @@ export function resolveApiBaseUrl(rawValue?: string): string {
   }
 
   throw new Error(
-    `Invalid VITE_API_BASE_URL "${trimmed}". Expected an http(s) URL without credentials, query, or hash, or a relative path starting with "/".`,
+    `Invalid ${envName} "${trimmed}". Expected an http(s) URL without credentials, query, or hash${allowRelative ? ', or a relative path starting with "/"' : ''}.`,
   );
 }
 
-function alignLoopbackApiBaseUrl(apiBaseUrl: string): string {
-  if (typeof window === 'undefined' || !HTTP_SCHEME_PREFIX_PATTERN.test(apiBaseUrl)) {
-    return apiBaseUrl;
+export function resolveApiBaseUrl(rawValue?: string): string {
+  return resolveHttpUrl(rawValue, DEFAULT_API_BASE_URL, 'VITE_API_BASE_URL', true);
+}
+
+export function resolveStorefrontUrl(rawValue?: string): string {
+  return resolveHttpUrl(rawValue, DEFAULT_STOREFRONT_URL, 'VITE_STOREFRONT_URL', false);
+}
+
+function alignLoopbackUrl(targetUrl: string): string {
+  if (typeof window === 'undefined' || !HTTP_SCHEME_PREFIX_PATTERN.test(targetUrl)) {
+    return targetUrl;
   }
   const pageHost = window.location.hostname;
   if (pageHost !== 'localhost' && pageHost !== '127.0.0.1') {
-    return apiBaseUrl;
+    return targetUrl;
   }
   try {
-    const parsed = new URL(apiBaseUrl);
+    const parsed = new URL(targetUrl);
     if (
       (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
       parsed.hostname !== pageHost
@@ -84,9 +98,10 @@ function alignLoopbackApiBaseUrl(apiBaseUrl: string): string {
   } catch {
     // Keep original URL if parsing fails.
   }
-  return apiBaseUrl;
+  return targetUrl;
 }
 
-export const API_BASE_URL = alignLoopbackApiBaseUrl(
-  resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL),
+export const API_BASE_URL = alignLoopbackUrl(resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL));
+export const STOREFRONT_URL = alignLoopbackUrl(
+  resolveStorefrontUrl(import.meta.env.VITE_STOREFRONT_URL),
 );

@@ -6,6 +6,7 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { RequireAdmin } from '../features/auth/RequireAdmin';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { FoodsPage } from '../features/foods/FoodsPage';
+import { STOREFRONT_URL } from '../lib/env';
 
 function NotFoundPage() {
   return (
@@ -50,6 +51,25 @@ function AdminShell() {
           </div>
 
           <div className="admin-header-actions">
+            <a className="admin-portal-link" href={STOREFRONT_URL}>
+              <span>Storefront</span>
+              <svg
+                className="admin-portal-icon"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+                width="13"
+                height="13"
+              >
+                <path
+                  d="M4.5 11.5L11.5 4.5M11.5 4.5H6M11.5 4.5V10"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </a>
             {status === 'authenticated' && user ? (
               <>
                 <span className="admin-header-note">{user.email}</span>
