@@ -6,7 +6,12 @@ import type {
   UserDto,
 } from '@sappbite/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { apiRequest, refreshAccessSession, setAccessToken } from '../../lib/api-client';
+import {
+  ApiClientError,
+  apiRequest,
+  refreshAccessSession,
+  setAccessToken,
+} from '../../lib/api-client';
 import { AuthContext, type AuthContextValue, type AuthStatus } from './auth-context';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -21,10 +26,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshAccessSession()
       .then((session) => {
         if (!active || sessionEpochRef.current !== effectEpoch) return;
-        if (session) {
+        if (session && session.user.role === 'customer') {
           setUser(session.user);
           setStatus('authenticated');
         } else {
+          setAccessToken(null);
           setUser(null);
           setStatus('unauthenticated');
         }
@@ -52,6 +58,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (sessionEpochRef.current !== startEpoch) {
       return data.user;
     }
+    if (data.user.role !== 'customer') {
+      setAccessToken(null);
+      setUser(null);
+      setStatus('unauthenticated');
+      throw new ApiClientError(
+        403,
+        'ROLE_MISMATCH',
+        'Admin accounts cannot sign in to the Storefront. Please use the Admin Console.',
+      );
+    }
     sessionEpochRef.current += 1;
     setAccessToken(data.accessToken);
     setUser(data.user);
@@ -69,6 +85,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (sessionEpochRef.current !== startEpoch) {
       return data.user;
+    }
+    if (data.user.role !== 'customer') {
+      setAccessToken(null);
+      setUser(null);
+      setStatus('unauthenticated');
+      throw new ApiClientError(
+        403,
+        'ROLE_MISMATCH',
+        'Admin accounts cannot sign in to the Storefront. Please use the Admin Console.',
+      );
     }
     sessionEpochRef.current += 1;
     setAccessToken(data.accessToken);

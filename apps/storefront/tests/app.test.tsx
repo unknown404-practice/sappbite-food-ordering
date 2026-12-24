@@ -569,4 +569,120 @@ describe('Storefront shell', () => {
     });
     expect(getAccessToken()).toBeNull();
   });
+
+  it('ignores admin refresh sessions on storefront so SappBite Admin never appears in navbar', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: string | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: {
+                id: '65a000000000000000000099',
+                name: 'SappBite Admin',
+                email: 'admin@example.local',
+                role: 'admin',
+                isActive: true,
+                createdAt: '2026-12-22T00:00:00.000Z',
+                updatedAt: '2026-12-22T00:00:00.000Z',
+              },
+              accessToken: 'admin-jwt-should-not-stick',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_refresh_admin' },
+          }),
+        );
+      }
+      if (url.includes('/foods')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [],
+              page: 1,
+              limit: 24,
+              total: 0,
+              totalPages: 1,
+            },
+            meta: { requestId: 'req_foods' },
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse(404, {
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Not found' },
+          meta: { requestId: 'req_404' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /sign in/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByText('SappBite Admin')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /admin console/i })).toBeInTheDocument();
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('rejects admin credentials on storefront login form', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session' },
+          meta: { requestId: 'req_refresh' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: {
+            user: {
+              id: '65a000000000000000000099',
+              name: 'SappBite Admin',
+              email: 'admin@example.local',
+              role: 'admin',
+              isActive: true,
+              createdAt: '2026-12-22T00:00:00.000Z',
+              updatedAt: '2026-12-22T00:00:00.000Z',
+            },
+            accessToken: 'admin-jwt-rejected',
+            expiresInSeconds: 900,
+          },
+          meta: { requestId: 'req_login_admin' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole('heading', { name: /sign in to sappbite/i });
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'admin@example.local' },
+    });
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'AdminPassword123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(
+      await screen.findByText(/admin accounts cannot sign in to the storefront/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('SappBite Admin')).not.toBeInTheDocument();
+    expect(getAccessToken()).toBeNull();
+  });
 });
