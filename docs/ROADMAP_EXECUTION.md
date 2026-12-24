@@ -158,13 +158,23 @@ Date: `2026-12-24` (branch: `feat/day-05-storefront-cart`)
 
 ## Day 6 — Delivery details, pricing engine, order creation, and order history
 
-| Task ID    | Description                                        | Status    | Evidence / Notes |
-| ---------- | -------------------------------------------------- | --------- | ---------------- |
-| `TASK-6.1` | Delivery form validation                           | `PENDING` |                  |
-| `TASK-6.2` | Centralized server pricing service (integer paise) | `PENDING` |                  |
-| `TASK-6.3` | Order APIs (customer + admin) with idempotency     | `PENDING` |                  |
-| `TASK-6.4` | Immutable order snapshots and cart clearing rules  | `PENDING` |                  |
-| `TASK-6.5` | Customer order history UI                          | `PENDING` |                  |
+| Task ID    | Description                                        | Status     | Evidence / Notes                                                                                                                           |
+| ---------- | -------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TASK-6.1` | Delivery form validation                           | `COMPLETE` | `deliveryAddressSchema`, `internationalPhoneSchema` (7–15 digits, rejects repeating/malformed numbers), `postalCodeSchema`, client + API   |
+| `TASK-6.2` | Centralized server pricing service (integer paise) | `COMPLETE` | `pricing.service.ts` (`calculateCartPricing`, `calculateAuthoritativeOrderPricing`), active/available checks, integer paise, discount = 0  |
+| `TASK-6.3` | Order APIs (customer + admin) with idempotency     | `COMPLETE` | `POST /orders` (`Idempotency-Key` + request hash conflict `409`), `GET /orders`, `GET /orders/:id` (IDOR `403`), `/admin/orders` queue     |
+| `TASK-6.4` | Immutable order snapshots and cart clearing rules  | `COMPLETE` | Immutable item/address/pricing snapshots on `OrderModel`, `isPaymentSimulated: true`, cart cleared strictly after `order.save()` succeeds  |
+| `TASK-6.5` | Customer order history UI                          | `COMPLETE` | `CheckoutPage` wired from `CartPage`, `OrdersPage` (paginated + status filter), `OrderDetailPage` (snapshots, timeline, simulation notice) |
+
+### Day 6 Verification Evidence
+
+Date: `2026-12-24` (branch: `feat/day-06-orders-pricing`)
+
+- **`format:check`, `lint`, `typecheck`, `test`, `build`:** All passed cleanly with zero ESLint errors/warnings.
+- **Contracts & pricing unit tests (`@sappbite/contracts`, `pricing.unit.test.ts`):** Verified international phone/postal/delivery validation, `.strict()` client-price rejection, integer-paise tax rounding, and empty/invalid-quantity rejections.
+- **Order API integration tests (`orders.integration.test.ts`, `mongodb-memory-server` 8.0.4 + Supertest):** Verified `401`/`403` RBAC on customer & admin order routes, empty cart `400`, unavailable/archived food `409` without clearing cart, server-authoritative pricing & immutable snapshots across catalog price mutations, `Idempotency-Key` replay (`200`) & payload-conflict (`409`), cross-customer IDOR (`403`), paginated customer history, and filtered admin order queue.
+- **Frontend component tests (`@sappbite/storefront`):** Verified `CartPage` → `CheckoutPage` navigation, client-side delivery validation, `Idempotency-Key` submission, `OrdersPage` pagination/badges, and `OrderDetailPage` snapshots, timeline, and distinct `SIMULATED_CANCELLED` notice.
+- **Architecture deliverable:** Added `ADR-014` in `docs/DECISIONS.md`.
 
 ## Day 7 — Synthetic payment simulator, payment lifecycle, and admin fulfillment
 

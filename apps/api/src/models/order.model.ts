@@ -1,7 +1,9 @@
 import {
   ORDER_STATUSES,
   PAYMENT_STATUSES,
+  SIMULATION_NOTICE,
   USER_ROLES,
+  type OrderDto,
   type OrderStatus,
   type PaymentStatus,
   type UserRole,
@@ -57,12 +59,15 @@ export interface OrderDocument {
   paymentStatus: PaymentStatus;
   latestPaymentAttemptId?: Types.ObjectId;
   isPaymentSimulated: true;
+  idempotencyKey?: string;
+  idempotencyRequestHash?: string;
   statusHistory: OrderStatusHistoryEntry[];
   createdAt: Date;
   updatedAt: Date;
 }
 
 export type HydratedOrder = HydratedDocument<OrderDocument>;
+export type OrderDtoSource = OrderDocument & { _id: Types.ObjectId };
 
 const intNonNegative = {
   type: Number,
@@ -168,6 +173,8 @@ const orderSchema = new Schema<OrderDocument>(
         message: 'isPaymentSimulated must always be true.',
       },
     },
+    idempotencyKey: { type: String, trim: true, maxlength: 128 },
+    idempotencyRequestHash: { type: String, trim: true, maxlength: 64 },
     statusHistory: {
       type: [orderStatusHistorySchema],
       default: [],
@@ -183,5 +190,69 @@ const orderSchema = new Schema<OrderDocument>(
 orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ orderStatus: 1, createdAt: -1 });
 orderSchema.index({ 'items.foodId': 1 });
+orderSchema.index(
+  { userId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: 'string' } },
+  },
+);
+
+export function toOrderDto(order: OrderDtoSource): OrderDto {
+  return {
+    id: order._id.toString(),
+    orderNumber: order.orderNumber,
+    userId: order.userId.toString(),
+    items: order.items.map((item) => ({
+      foodId: item.foodId.toString(),
+      name: item.name,
+      imageKey: item.imageKey,
+      unitPricePaise: item.unitPricePaise,
+      quantity: item.quantity,
+      lineTotalPaise: item.lineTotalPaise,
+    })),
+    deliveryAddress: {
+      recipientName: order.deliveryAddress.recipientName,
+      email: order.deliveryAddress.email,
+      phone: order.deliveryAddress.phone,
+      addressLine1: order.deliveryAddress.addressLine1,
+      ...(order.deliveryAddress.addressLine2 !== undefined
+        ? { addressLine2: order.deliveryAddress.addressLine2 }
+        : {}),
+      city: order.deliveryAddress.city,
+      state: order.deliveryAddress.state,
+      postalCode: order.deliveryAddress.postalCode,
+      ...(order.deliveryAddress.instructions !== undefined
+        ? { instructions: order.deliveryAddress.instructions }
+        : {}),
+    },
+    pricing: {
+      subtotalPaise: order.pricing.subtotalPaise,
+      deliveryFeePaise: order.pricing.deliveryFeePaise,
+      taxPaise: order.pricing.taxPaise,
+      discountPaise: order.pricing.discountPaise,
+      totalPaise: order.pricing.totalPaise,
+      currency: order.currency,
+    },
+    currency: order.currency,
+    orderStatus: order.orderStatus,
+    paymentStatus: order.paymentStatus,
+    ...(order.latestPaymentAttemptId !== undefined
+      ? { latestPaymentAttemptId: order.latestPaymentAttemptId.toString() }
+      : {}),
+    isPaymentSimulated: order.isPaymentSimulated,
+    paymentNotice: SIMULATION_NOTICE,
+    statusHistory: order.statusHistory.map((entry) => ({
+      ...(entry.fromStatus !== undefined ? { fromStatus: entry.fromStatus } : {}),
+      toStatus: entry.toStatus,
+      actorRole: entry.actorRole,
+      ...(entry.actorId !== undefined ? { actorId: entry.actorId.toString() } : {}),
+      ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
+      changedAt: entry.changedAt.toISOString(),
+    })),
+    createdAt: order.createdAt.toISOString(),
+    updatedAt: order.updatedAt.toISOString(),
+  };
+}
 
 export const OrderModel = model<OrderDocument>('Order', orderSchema);

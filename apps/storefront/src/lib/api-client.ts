@@ -119,6 +119,7 @@ export async function refreshAccessSession(): Promise<AuthSessionData | null> {
 export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
+  headers?: Record<string, string>;
   auth?: boolean;
   retryOnUnauthorized?: boolean;
   signal?: AbortSignal;
@@ -128,11 +129,19 @@ export async function apiRequest<TData>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<TData> {
-  const { method = 'GET', body, auth = false, retryOnUnauthorized = auth, signal } = options;
+  const {
+    method = 'GET',
+    body,
+    headers: customHeaders,
+    auth = false,
+    retryOnUnauthorized = auth,
+    signal,
+  } = options;
 
   const execute = async (): Promise<Response> => {
     const headers: Record<string, string> = {
       Accept: 'application/json',
+      ...customHeaders,
     };
 
     if (body !== undefined) {

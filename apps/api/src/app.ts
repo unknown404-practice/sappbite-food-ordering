@@ -12,6 +12,8 @@ import type { AuthTokenConfig } from './modules/auth/tokens.js';
 import { createCartRouter } from './modules/cart/cart.routes.js';
 import { createAdminFoodsRouter } from './modules/foods/admin-foods.routes.js';
 import { createFoodsRouter } from './modules/foods/foods.routes.js';
+import { createAdminOrdersRouter } from './modules/orders/admin-orders.routes.js';
+import { createOrdersRouter } from './modules/orders/orders.routes.js';
 import { createUploadsRouter } from './modules/uploads/uploads.routes.js';
 import { createHealthRouter } from './routes/health.js';
 
@@ -131,7 +133,9 @@ export function createApp(options: CreateAppOptions): Express {
   );
   app.use(API_PREFIX, createFoodsRouter());
   app.use(API_PREFIX, createCartRouter({ authConfig }));
+  app.use(API_PREFIX, createOrdersRouter({ authConfig }));
   app.use(API_PREFIX, createAdminFoodsRouter({ authConfig, uploadDir }));
+  app.use(API_PREFIX, createAdminOrdersRouter({ authConfig }));
   app.use(API_PREFIX, createUploadsRouter({ authConfig, uploadDir, maxUploadBytes }));
 
   if (options.registerExtraRoutes) {

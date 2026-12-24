@@ -106,3 +106,14 @@
   2. Store 8 lightweight, royalty-free local SVG category illustrations under `apps/storefront/public/assets/foods/` and map extensionless seeded `imageKey`s via `resolveStorefrontFoodImageSrc` while routing uploaded `imageKey`s (with file extensions) to `/api/v1/uploads/foods/:imageKey`.
   3. Compute all cart pricing (`subtotalPaise`, `deliveryFeePaise`, `taxPaise`, `totalPaise`) strictly on the server in integer paise using `DEFAULT_PRICING_POLICY` (`deliveryFeePaise: 4000`, `taxRateBps: 500`), reject client-supplied monetary fields via `.strict()` Zod schemas, enforce customer RBAC + ownership (`req.auth.userId`), and prune deleted/archived items or flag unavailable items gracefully on `GET /api/v1/cart`.
 - **Consequences:** Seeded and uploaded dishes render reliably without external network dependencies, cart totals remain tamper-proof, and stale/unavailable catalog changes never crash customer carts.
+
+## ADR-014: Authoritative Order Pricing, Idempotent Creation, and Post-Persistence Cart Clearing
+
+- **Date:** 2026-12-24
+- **Status:** Accepted
+- **Context:** Day 6 converts a customer's server-backed cart into an immutable `PENDING_PAYMENT` order while protecting against price tampering, duplicate submissions, stale catalog items, and premature cart clearing.
+- **Decision:**
+  1. Centralize all integer-paise pricing (`calculateCartPricing` and `calculateAuthoritativeOrderPricing`) in `apps/api/src/modules/orders/pricing.service.ts`, shared by both the cart and order modules, rejecting empty carts, invalid quantities, and inactive/unavailable foods before order creation.
+  2. Support optional `Idempotency-Key` headers backed by a partial unique index `(userId, idempotencyKey)` and a SHA-256 hash of the normalized delivery address on `OrderModel`. Idempotency is checked before cart-emptiness validation so retries after cart clearing replay the existing order (`200`), while key reuse with a different delivery payload returns `409 IDEMPOTENCY_KEY_CONFLICT`.
+  3. Persist immutable item, delivery address, and pricing snapshots (`isPaymentSimulated: true`, `paymentStatus: 'NOT_STARTED'`, `orderStatus: 'PENDING_PAYMENT'`) first, and clear the customer's cart only after `order.save()` succeeds. Orders are never deleted when a simulated payment attempt is cancelled or fails.
+- **Consequences:** Client-supplied prices or statuses are rejected at the trust boundary, network retries cannot create duplicate orders, and order history remains historically accurate across future catalog edits.
