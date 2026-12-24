@@ -642,4 +642,12 @@ describe('@sappbite/contracts', () => {
       }).success,
     ).toBe(true);
   });
+
+  it('rejects impossible calendar dates in adminOrderListQuerySchema while accepting valid dates', () => {
+    expect(
+      adminOrderListQuerySchema.safeParse({ dateFrom: '2026-02-28', dateTo: '2026-12-31' }).success,
+    ).toBe(true);
+    expect(adminOrderListQuerySchema.safeParse({ dateFrom: '2026-02-30' }).success).toBe(false);
+    expect(adminOrderListQuerySchema.safeParse({ dateTo: '2026-99-99' }).success).toBe(false);
+  });
 });

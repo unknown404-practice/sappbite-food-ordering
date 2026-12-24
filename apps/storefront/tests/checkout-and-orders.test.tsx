@@ -320,4 +320,79 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it('refreshes cart state on CheckoutPage when server rejects with 409 FOOD_UNAVAILABLE', async () => {
+    let cart = POPULATED_CART;
+
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const method = init?.method ?? 'GET';
+
+        if (url.includes('/auth/refresh')) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: { user: CUSTOMER_USER, accessToken: 'jwt-3', expiresInSeconds: 900 },
+              meta: { requestId: 'req_ref' },
+            }),
+          );
+        }
+
+        if (url.endsWith('/cart')) {
+          return Promise.resolve(
+            jsonResponse(200, { success: true, data: cart, meta: { requestId: 'req_cart' } }),
+          );
+        }
+
+        if (url.endsWith('/orders') && method === 'POST') {
+          cart = {
+            ...POPULATED_CART,
+            hasUnavailableItems: true,
+            items: [{ ...POPULATED_CART.items[0]!, isAvailable: false }],
+          };
+          return Promise.resolve(
+            jsonResponse(409, {
+              success: false,
+              error: {
+                code: 'FOOD_UNAVAILABLE',
+                message: 'Greek Garden Salad is currently unavailable.',
+              },
+              meta: { requestId: 'req_409' },
+            }),
+          );
+        }
+
+        return Promise.resolve(jsonResponse(404, { success: false }));
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/checkout']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: /delivery details/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/postal code/i), { target: { value: '560038' } });
+    fireEvent.change(screen.getByLabelText(/address line 1/i), {
+      target: { value: '42 MG Road, Indiranagar' },
+    });
+    fireEvent.change(screen.getByLabelText(/city \/ locality/i), {
+      target: { value: 'Bengaluru' },
+    });
+    fireEvent.change(screen.getByLabelText(/^state$/i), { target: { value: 'Karnataka' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /place pending order/i }));
+
+    expect(
+      await screen.findByText(/greek garden salad is currently unavailable\./i),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(/one or more items in your cart are currently unavailable\./i),
+    ).toBeInTheDocument();
+  });
 });

@@ -162,6 +162,9 @@ export function CheckoutPage() {
         if (Object.keys(mapped).length > 0) {
           setFieldErrors(mapped);
         }
+        if (err.code === 'FOOD_UNAVAILABLE' || err.code === 'STALE_CART_ITEM') {
+          void refreshCart();
+        }
         setFormError(err.message);
       } else {
         setFormError('Unable to create your order right now. Please try again.');

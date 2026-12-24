@@ -363,5 +363,12 @@ describe('Order creation, pricing, snapshots, idempotency, and order history (/a
       .set('Authorization', `Bearer ${adminToken}`);
     expect(adminDetailRes.status).toBe(200);
     expect((adminDetailRes.body as { data: OrderDto }).data.id).toBe(order.id);
+
+    // Invalid calendar dates in admin date filters return 400 VALIDATION_ERROR (never 500)
+    const badDateRes = await request(app)
+      .get('/api/v1/admin/orders?dateFrom=2026-02-30')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(badDateRes.status).toBe(400);
+    expect((badDateRes.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
   });
 });

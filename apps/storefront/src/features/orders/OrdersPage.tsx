@@ -121,7 +121,13 @@ export function OrdersPage() {
           }
           action={
             statusFilter ? (
-              <Button variant="secondary" onClick={() => setStatusFilter('')}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setPage(1);
+                  setStatusFilter('');
+                }}
+              >
                 Show all orders
               </Button>
             ) : (

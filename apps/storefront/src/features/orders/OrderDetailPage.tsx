@@ -66,7 +66,7 @@ export function OrderDetailPage() {
     );
   }
 
-  if (status === 'loading') {
+  if (status === 'loading' || (status === 'ready' && order?.id !== orderId)) {
     return (
       <section className="page-stack" aria-label="Loading order details">
         <Skeleton width="16rem" height="2rem" />
