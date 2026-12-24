@@ -52,7 +52,7 @@ describe('Storefront shell', () => {
       'href',
       'http://localhost:5175',
     );
-    expect(screen.getByText(/SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED/i)).toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /popular on the menu/i })).toBeInTheDocument();
     });

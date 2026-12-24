@@ -82,18 +82,6 @@ input:focus-visible {
   border: 0;
 }
 
-/* Simulation Notice Banner */
-.sim-banner {
-  background: var(--notice-bg);
-  border-bottom: 1px solid var(--notice-border);
-  color: var(--notice-text);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  padding: var(--space-2) var(--space-4);
-  text-align: center;
-}
-
 .site-shell {
   min-height: 100vh;
   display: flex;
