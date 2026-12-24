@@ -241,6 +241,9 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
     expect(capturedIdempotencyKey).not.toBeNull();
     expect(screen.getAllByText(/pending payment/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/simulation not started/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED/i),
+    ).not.toBeInTheDocument();
     expect(screen.getByText(/order created awaiting simulated payment/i)).toBeInTheDocument();
     expect(screen.getByText(/42 MG Road, Indiranagar/i)).toBeInTheDocument();
   });

@@ -1,4 +1,4 @@
-import { createOrderRequestSchema, SIMULATION_NOTICE, type OrderDto } from '@sappbite/contracts';
+import { createOrderRequestSchema, type OrderDto } from '@sappbite/contracts';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/Button';
@@ -371,10 +371,6 @@ export function CheckoutPage() {
               </dd>
             </div>
           </dl>
-
-          <p className="sim-notice-box" role="note">
-            {SIMULATION_NOTICE}
-          </p>
         </aside>
       </div>
     </div>

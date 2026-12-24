@@ -114,10 +114,9 @@ export function OrderDetailPage() {
         </div>
       </div>
 
-      <div className="sim-notice-box" role="note">
-        <strong>{order.paymentNotice}</strong>
-        <p>{getSimulationStatusMessage(order.paymentStatus)}</p>
-      </div>
+      <p className="order-payment-status-note" role="status">
+        {getSimulationStatusMessage(order.paymentStatus)}
+      </p>
 
       <div className="order-detail-grid">
         <section className="order-section-card" aria-labelledby="order-items-heading">
