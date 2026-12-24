@@ -53,7 +53,7 @@ export function Header() {
             Orders
           </NavLink>
 
-          {status === 'authenticated' && user ? (
+          {status === 'authenticated' && user && user.role === 'customer' ? (
             <div className="nav-auth-group">
               <span className="nav-user">{user.name}</span>
               <button
