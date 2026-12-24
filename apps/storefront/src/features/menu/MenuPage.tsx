@@ -111,28 +111,38 @@ export function MenuPage() {
   );
 
   useEffect(() => {
+    const controller = new AbortController();
     const seq = ++requestSeqRef.current;
     void (async () => {
       try {
-        const data = await apiRequest<FoodListData>(`/foods?${buildQueryString(1)}`);
-        if (requestSeqRef.current !== seq) {
+        const data = await apiRequest<FoodListData>(`/foods?${buildQueryString(1)}`, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || requestSeqRef.current !== seq) {
           return;
         }
         setItems(data.items);
         setPagination(data.pagination);
         setError(null);
       } catch (err) {
-        if (requestSeqRef.current !== seq) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === 'AbortError') ||
+          requestSeqRef.current !== seq
+        ) {
           return;
         }
         setError(err instanceof ApiClientError ? err.message : 'Unable to load menu items.');
       } finally {
-        if (requestSeqRef.current === seq) {
+        if (!controller.signal.aborted && requestSeqRef.current === seq) {
           setLoading(false);
           setLoadingMore(false);
         }
       }
     })();
+    return () => {
+      controller.abort();
+    };
   }, [buildQueryString]);
 
   const updateFilters = (next: {
@@ -167,12 +177,20 @@ export function MenuPage() {
       }
     }
 
+    if (params.toString() === searchParams.toString()) {
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setSearchParams(params);
   };
 
   const handleAddToCart = async (food: FoodDto, quantity = 1) => {
+    if (authStatus === 'loading') {
+      showToast('Checking your session, please try again in a moment.', 'info');
+      return false;
+    }
     if (authStatus !== 'authenticated') {
       showToast('Please sign in to add items to your cart.', 'info');
       void navigate('/login', { state: { from: `${location.pathname}${location.search}` } });
@@ -302,9 +320,11 @@ export function MenuPage() {
               variant="secondary"
               onClick={() => {
                 setSearchInput('');
-                setLoading(true);
-                setError(null);
-                setSearchParams(new URLSearchParams());
+                if (searchParams.toString() !== '') {
+                  setLoading(true);
+                  setError(null);
+                  setSearchParams(new URLSearchParams());
+                }
               }}
             >
               Reset all filters

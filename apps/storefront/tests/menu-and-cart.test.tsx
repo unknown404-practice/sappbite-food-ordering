@@ -922,4 +922,58 @@ describe('Storefront Menu Discovery & Cart Experience', () => {
     await screen.findByText('Kitchen just sold out.');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
+
+  it('does not get stuck loading when clicking the already-active filter pill or re-submitting the same search', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session' },
+            meta: { requestId: 'req_ref_none' },
+          }),
+        );
+      }
+      if (url.includes('/foods')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD],
+              pagination: {
+                page: 1,
+                pageSize: 12,
+                totalItems: 1,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_foods_same' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/menu']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Greek Garden Salad');
+
+    // Click already-active "All" pill — must not enter permanent skeleton loading
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByText('Greek Garden Salad')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading menu')).not.toBeInTheDocument();
+
+    // Submit search with empty/unchanged term — must not enter permanent skeleton loading
+    fireEvent.submit(screen.getByRole('search'));
+    expect(screen.getByText('Greek Garden Salad')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading menu')).not.toBeInTheDocument();
+  });
 });

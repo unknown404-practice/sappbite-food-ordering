@@ -157,7 +157,10 @@ export function LoginPage() {
       </form>
 
       <p className="auth-footer-link">
-        New to SappBite? <Link to="/register">Create a customer account</Link>
+        New to SappBite?{' '}
+        <Link to="/register" state={state}>
+          Create a customer account
+        </Link>
       </p>
     </section>
   );
@@ -167,7 +170,8 @@ export function RegisterPage() {
   const { status, register } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTarget = getSafeRedirectTarget(location.state);
+  const state = location.state as LocationState | null;
+  const redirectTarget = getSafeRedirectTarget(state);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -301,7 +305,10 @@ export function RegisterPage() {
       </form>
 
       <p className="auth-footer-link">
-        Already have an account? <Link to="/login">Sign in</Link>
+        Already have an account?{' '}
+        <Link to="/login" state={state}>
+          Sign in
+        </Link>
       </p>
     </section>
   );

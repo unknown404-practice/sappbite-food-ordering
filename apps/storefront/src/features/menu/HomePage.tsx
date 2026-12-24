@@ -79,6 +79,10 @@ export function HomePage() {
   }, []);
 
   const handleAddToCart = async (food: FoodDto): Promise<boolean> => {
+    if (authStatus === 'loading') {
+      showToast('Checking your session, please try again in a moment.', 'info');
+      return false;
+    }
     if (authStatus !== 'authenticated') {
       showToast('Please sign in to add items to your cart.', 'info');
       void navigate('/login', { state: { from: `${location.pathname}${location.search}` } });

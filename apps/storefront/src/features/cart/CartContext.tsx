@@ -32,7 +32,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [statusState, setStatusState] = useState<ScopedStatusState | null>(null);
   const [errorState, setErrorState] = useState<ScopedErrorState | null>(null);
   const [pendingState, setPendingState] = useState<ScopedPendingState | null>(null);
-  const [isClearing, setIsClearing] = useState(false);
+  const [clearingOwnerId, setClearingOwnerId] = useState<string | null>(null);
 
   // Monotonic sequence prevents stale GET responses from clobbering newer state
   const stateSeqRef = useRef(0);
@@ -86,6 +86,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const requestSeq = ++stateSeqRef.current;
 
     void (async () => {
+      setStatusState({ ownerId: customerId, status: 'loading' });
+      setErrorState({ ownerId: customerId, message: null });
       try {
         const data = await apiRequest<CartDto>('/cart', {
           auth: true,
@@ -239,7 +241,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return null;
     }
     const ownerId = customerId;
-    setIsClearing(true);
+    setClearingOwnerId(ownerId);
     setErrorState({ ownerId, message: null });
     try {
       return await enqueueMutation(ownerId, async () => {
@@ -254,7 +256,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return data;
       });
     } finally {
-      setIsClearing(false);
+      setClearingOwnerId((prev) => (prev === ownerId ? null : prev));
     }
   }, [customerId, enqueueMutation]);
 
@@ -270,6 +272,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     customerId && pendingState?.ownerId === customerId
       ? pendingState.foodIds
       : EMPTY_PENDING_FOOD_IDS;
+  const effectiveIsClearing = customerId !== null && clearingOwnerId === customerId;
 
   const value = useMemo(
     () => ({
@@ -278,7 +281,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       error: effectiveError,
       itemCount: effectiveCart?.itemCount ?? 0,
       pendingFoodIds: effectivePendingFoodIds,
-      isClearing,
+      isClearing: effectiveIsClearing,
       refreshCart,
       addItem,
       updateQuantity,
@@ -290,7 +293,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       effectiveStatus,
       effectiveError,
       effectivePendingFoodIds,
-      isClearing,
+      effectiveIsClearing,
       refreshCart,
       addItem,
       updateQuantity,
