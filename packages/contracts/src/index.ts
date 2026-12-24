@@ -445,12 +445,68 @@ export function formatINR(pricePaise: number): string {
   return inrFormatter.format(pricePaise / 100);
 }
 
+const IMAGE_EXTENSION_PATTERN = /\.[a-z0-9]{2,5}$/i;
+
+export const SEEDED_FOOD_IMAGE_KEYS = [
+  'salad-greek-garden',
+  'salad-veg-caesar',
+  'salad-clover-quinoa',
+  'salad-chicken-protein',
+  'rolls-lasagna-herb',
+  'rolls-peri-peri-paneer',
+  'rolls-chicken-kathi',
+  'rolls-veg-spring',
+  'dessert-ripple-berry-gelato',
+  'dessert-chocolate-sundae',
+  'dessert-panna-cotta-jar',
+  'dessert-mango-sorbet',
+  'sandwich-chicken-club',
+  'sandwich-pesto-panini',
+  'sandwich-mumbai-toastie',
+  'sandwich-avocado-brioche',
+  'cake-classic-tiramisu',
+  'cake-red-velvet',
+  'cake-butterscotch',
+  'cake-blueberry-cheesecake',
+  'pureveg-garlic-mushroom',
+  'pureveg-paneer-tikka-bowl',
+  'pureveg-zucchini-medley',
+  'pureveg-dal-khichdi',
+  'pasta-creamy-cheese',
+  'pasta-arrabbiata-rigatoni',
+  'pasta-truffle-fettuccine',
+  'pasta-basil-pesto',
+  'noodles-butter-garlic',
+  'noodles-schezwan-veg',
+  'noodles-chicken-ramen',
+  'noodles-thai-basil',
+] as const;
+
+const SEEDED_IMAGE_KEY_SET = new Set<string>(SEEDED_FOOD_IMAGE_KEYS);
+
+export function isSeededFoodImageKey(imageKey: string): boolean {
+  return SEEDED_IMAGE_KEY_SET.has(imageKey);
+}
+
 export function resolveFoodImageUrl(imageKey: string, apiBaseUrl: string): string {
   const normalizedBase = apiBaseUrl.replace(/\/+$/, '');
   if (!isSafeImageKey(imageKey)) {
     return '';
   }
   return `${normalizedBase}/uploads/foods/${encodeURIComponent(imageKey)}`;
+}
+
+export function resolveCatalogFoodImageSrc(imageKey: string, apiBaseUrl: string): string {
+  if (!isSafeImageKey(imageKey)) {
+    return '';
+  }
+  if (IMAGE_EXTENSION_PATTERN.test(imageKey)) {
+    return resolveFoodImageUrl(imageKey, apiBaseUrl);
+  }
+  if (isSeededFoodImageKey(imageKey)) {
+    return `/assets/foods/${imageKey}.webp`;
+  }
+  return resolveFoodImageUrl(imageKey, apiBaseUrl);
 }
 
 export const CART_MAX_DISTINCT_ITEMS = 50 as const;

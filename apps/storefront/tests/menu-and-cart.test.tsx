@@ -117,7 +117,7 @@ describe('Storefront Menu Discovery & Cart Experience', () => {
   it('resolves seeded imageKeys to local assets and uploaded imageKeys to API uploads', () => {
     expect(
       resolveStorefrontFoodImageSrc('salad-greek-garden', 'http://localhost:4001/api/v1'),
-    ).toBe('/assets/foods/salad.svg');
+    ).toBe('/assets/foods/salad-greek-garden.webp');
     expect(resolveStorefrontFoodImageSrc('food-123.webp', 'http://localhost:4001/api/v1')).toBe(
       'http://localhost:4001/api/v1/uploads/foods/food-123.webp',
     );

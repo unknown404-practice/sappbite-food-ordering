@@ -20,14 +20,14 @@ import { useAuth } from '../auth/auth-context';
 import { useCart } from '../cart/cart-context';
 
 const CATEGORY_PREVIEW_IMAGE: Record<FoodCategory, string> = {
-  Salad: '/assets/foods/salad.svg',
-  Rolls: '/assets/foods/rolls.svg',
-  Dessert: '/assets/foods/dessert.svg',
-  Pasta: '/assets/foods/pasta.svg',
-  Noodles: '/assets/foods/noodles.svg',
-  Sandwich: '/assets/foods/sandwich.svg',
-  Cake: '/assets/foods/cake.svg',
-  'Pure Veg': '/assets/foods/pureveg.svg',
+  Salad: '/assets/foods/salad-greek-garden.webp',
+  Rolls: '/assets/foods/rolls-chicken-kathi.webp',
+  Dessert: '/assets/foods/dessert-ripple-berry-gelato.webp',
+  Pasta: '/assets/foods/pasta-arrabbiata-rigatoni.webp',
+  Noodles: '/assets/foods/noodles-chicken-ramen.webp',
+  Sandwich: '/assets/foods/sandwich-chicken-club.webp',
+  Cake: '/assets/foods/cake-classic-tiramisu.webp',
+  'Pure Veg': '/assets/foods/pureveg-paneer-tikka-bowl.webp',
 };
 
 export function HomePage() {
@@ -128,10 +128,10 @@ export function HomePage() {
         </div>
         <div className="hero-media" aria-hidden="true">
           <img
-            src="/assets/foods/rolls.svg"
+            src="/assets/foods/hero-bistro.webp"
             alt=""
-            width="400"
-            height="300"
+            width="480"
+            height="360"
             className="hero-visual-img"
           />
         </div>
