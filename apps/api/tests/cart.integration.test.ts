@@ -310,4 +310,54 @@ describe('Server-backed Cart API (/api/v1/cart)', () => {
     expect(removeUnavail.status).toBe(200);
     expect(cartResponseSchema.parse(removeUnavail.body).data.items).toHaveLength(0);
   });
+
+  it('handles concurrent POST /api/v1/cart/items requests without lost updates or duplicate rows', async () => {
+    const foods = await FoodModel.find({ isActive: true, isAvailable: true })
+      .limit(2)
+      .lean()
+      .exec();
+    const food1 = foods[0]!;
+    const food2 = foods[1]!;
+
+    // Two concurrent adds of the same food on an initially empty cart
+    const [resA, resB] = await Promise.all([
+      request(app)
+        .post('/api/v1/cart/items')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({ foodId: food1._id.toString(), quantity: 1 }),
+      request(app)
+        .post('/api/v1/cart/items')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({ foodId: food1._id.toString(), quantity: 1 }),
+    ]);
+
+    expect(resA.status).toBe(200);
+    expect(resB.status).toBe(200);
+
+    // Two concurrent adds of different foods on an existing cart
+    const [resC, resD] = await Promise.all([
+      request(app)
+        .post('/api/v1/cart/items')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({ foodId: food1._id.toString(), quantity: 1 }),
+      request(app)
+        .post('/api/v1/cart/items')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({ foodId: food2._id.toString(), quantity: 2 }),
+    ]);
+
+    expect(resC.status).toBe(200);
+    expect(resD.status).toBe(200);
+
+    const finalRes = await request(app)
+      .get('/api/v1/cart')
+      .set('Authorization', `Bearer ${customerAToken}`);
+    expect(finalRes.status).toBe(200);
+
+    const finalCart = cartResponseSchema.parse(finalRes.body).data;
+    expect(finalCart.distinctItemCount).toBe(2);
+    expect(finalCart.itemCount).toBe(5);
+    expect(finalCart.items.find((i) => i.foodId === food1._id.toString())?.quantity).toBe(3);
+    expect(finalCart.items.find((i) => i.foodId === food2._id.toString())?.quantity).toBe(2);
+  });
 });

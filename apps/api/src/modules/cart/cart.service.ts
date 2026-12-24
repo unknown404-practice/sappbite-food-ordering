@@ -41,6 +41,8 @@ export function calculateCartPricing(subtotalPaise: number): CartPricing {
   };
 }
 
+const MAX_CONCURRENCY_RETRIES = 5;
+
 function isDuplicateKeyError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -48,6 +50,33 @@ function isDuplicateKeyError(error: unknown): boolean {
     'code' in error &&
     (error as { code?: unknown }).code === 11000
   );
+}
+
+function isVersionError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { name?: unknown }).name === 'VersionError'
+  );
+}
+
+async function withCartConcurrencyRetry<T>(operation: () => Promise<T>): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await operation();
+    } catch (error) {
+      attempt += 1;
+      if (
+        (isDuplicateKeyError(error) || isVersionError(error)) &&
+        attempt < MAX_CONCURRENCY_RETRIES
+      ) {
+        continue;
+      }
+      throw error;
+    }
+  }
 }
 
 async function normalizeAndBuildCartDto(cart: HydratedCart | null): Promise<CartDto> {
@@ -162,8 +191,10 @@ async function normalizeAndBuildCartDto(cart: HydratedCart | null): Promise<Cart
 }
 
 export async function getCustomerCart(userId: string): Promise<CartDto> {
-  const cart = await CartModel.findOne({ userId: new Types.ObjectId(userId) }).exec();
-  return normalizeAndBuildCartDto(cart);
+  return withCartConcurrencyRetry(async () => {
+    const cart = await CartModel.findOne({ userId: new Types.ObjectId(userId) }).exec();
+    return normalizeAndBuildCartDto(cart);
+  });
 }
 
 export async function addCartItem(userId: string, input: AddCartItemRequest): Promise<CartDto> {
@@ -236,16 +267,8 @@ export async function addCartItem(userId: string, input: AddCartItemRequest): Pr
     return cart.save();
   };
 
-  try {
-    const saved = await attemptUpsert();
-    return normalizeAndBuildCartDto(saved);
-  } catch (error) {
-    if (isDuplicateKeyError(error)) {
-      const retried = await attemptUpsert();
-      return normalizeAndBuildCartDto(retried);
-    }
-    throw error;
-  }
+  const saved = await withCartConcurrencyRetry(attemptUpsert);
+  return normalizeAndBuildCartDto(saved);
 }
 
 export async function updateCartItemQuantity(
@@ -277,18 +300,21 @@ export async function updateCartItemQuantity(
     );
   }
 
-  const cart = await CartModel.findOne({ userId: userObjectId }).exec();
-  if (!cart) {
-    throw new AppError(404, 'CART_ITEM_NOT_FOUND', 'Item is not in your cart.');
-  }
+  const saved = await withCartConcurrencyRetry(async () => {
+    const cart = await CartModel.findOne({ userId: userObjectId }).exec();
+    if (!cart) {
+      throw new AppError(404, 'CART_ITEM_NOT_FOUND', 'Item is not in your cart.');
+    }
 
-  const existing = cart.items.find((item) => item.foodId.toString() === foodId);
-  if (!existing) {
-    throw new AppError(404, 'CART_ITEM_NOT_FOUND', 'Item is not in your cart.');
-  }
+    const existing = cart.items.find((item) => item.foodId.toString() === foodId);
+    if (!existing) {
+      throw new AppError(404, 'CART_ITEM_NOT_FOUND', 'Item is not in your cart.');
+    }
 
-  existing.quantity = input.quantity;
-  const saved = await cart.save();
+    existing.quantity = input.quantity;
+    return cart.save();
+  });
+
   return normalizeAndBuildCartDto(saved);
 }
 

@@ -167,6 +167,8 @@ export function MenuPage() {
       }
     }
 
+    setLoading(true);
+    setError(null);
     setSearchParams(params);
   };
 
@@ -300,6 +302,8 @@ export function MenuPage() {
               variant="secondary"
               onClick={() => {
                 setSearchInput('');
+                setLoading(true);
+                setError(null);
                 setSearchParams(new URLSearchParams());
               }}
             >

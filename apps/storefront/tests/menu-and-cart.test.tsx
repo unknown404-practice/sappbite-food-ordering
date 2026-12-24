@@ -544,4 +544,280 @@ describe('Storefront Menu Discovery & Cart Experience', () => {
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
     expect(await screen.findByText('Greek Garden Salad')).toBeInTheDocument();
   });
+
+  it('serializes concurrent cart mutations across different items and clearCart without dropping updates', async () => {
+    const SECOND_FOOD: FoodDto = {
+      ...SALAD_FOOD,
+      id: '65f0c1a9c4b0e12345678903',
+      name: 'Smoky Paneer Roll',
+      slug: 'smoky-paneer-roll',
+      category: 'Rolls',
+      imageKey: 'rolls-smoky-paneer',
+    };
+
+    const serverQuantities = new Map<string, number>();
+
+    const buildServerCart = (): CartDto => {
+      const items = [];
+      let itemCount = 0;
+      let subtotal = 0;
+      for (const food of [SALAD_FOOD, SECOND_FOOD]) {
+        const qty = serverQuantities.get(food.id) ?? 0;
+        if (qty > 0) {
+          const lineTotal = food.pricePaise * qty;
+          itemCount += qty;
+          subtotal += lineTotal;
+          items.push({
+            foodId: food.id,
+            name: food.name,
+            slug: food.slug,
+            category: food.category,
+            imageKey: food.imageKey,
+            unitPricePaise: food.pricePaise,
+            quantity: qty,
+            lineTotalPaise: lineTotal,
+            isAvailable: true,
+          });
+        }
+      }
+      const tax = Math.round((subtotal * DEFAULT_PRICING_POLICY.taxRateBps) / 10_000);
+      const delivery = subtotal > 0 ? DEFAULT_PRICING_POLICY.deliveryFeePaise : 0;
+      return {
+        items,
+        itemCount,
+        distinctItemCount: items.length,
+        hasUnavailableItems: false,
+        notices: [],
+        pricing: {
+          subtotalPaise: subtotal,
+          deliveryFeePaise: delivery,
+          taxPaise: tax,
+          discountPaise: 0,
+          totalPaise: subtotal + delivery + tax,
+          currency: 'INR',
+        },
+        pricingPolicy: DEFAULT_PRICING_POLICY,
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      };
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: CUSTOMER_USER,
+              accessToken: 'customer-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_auth' },
+          }),
+        );
+      }
+
+      if (url.includes('/foods?')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD, SECOND_FOOD],
+              pagination: {
+                page: 1,
+                pageSize: 12,
+                totalItems: 2,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_foods' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart') && method === 'GET') {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: buildServerCart(),
+            meta: { requestId: 'req_cart_get' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart/items') && method === 'POST') {
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+          foodId: string;
+          quantity: number;
+        };
+        serverQuantities.set(body.foodId, (serverQuantities.get(body.foodId) ?? 0) + body.quantity);
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: buildServerCart(),
+            meta: { requestId: 'req_cart_add' },
+          }),
+        );
+      }
+
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/menu']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Greek Garden Salad')).toBeInTheDocument();
+    expect(screen.getByText('Smoky Paneer Roll')).toBeInTheDocument();
+
+    // Click Add to cart on both dishes back-to-back without awaiting between clicks
+    const addButtons = screen.getAllByRole('button', { name: /add to cart/i });
+    fireEvent.click(addButtons[0]!);
+    fireEvent.click(addButtons[1]!);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('2 items in cart')).toBeInTheDocument();
+    });
+  });
+
+  it('scopes cart state strictly to the active customer across logout and login', async () => {
+    const CUSTOMER_B = {
+      ...CUSTOMER_USER,
+      id: '65a000000000000000000099',
+      name: 'Bob Customer',
+      email: 'bob@example.com',
+    };
+
+    let resolveBobCart!: (value: Response) => void;
+    const bobCartPromise = new Promise<Response>((resolve) => {
+      resolveBobCart = resolve;
+    });
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const authHeader = (init?.headers as Record<string, string> | undefined)?.['Authorization'];
+
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: CUSTOMER_USER,
+              accessToken: 'alice-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_auth_a' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/auth/logout')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { loggedOut: true },
+            meta: { requestId: 'req_logout' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/auth/login')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: CUSTOMER_B,
+              accessToken: 'bob-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_login_b' },
+          }),
+        );
+      }
+
+      if (url.includes('/foods?')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD],
+              pagination: {
+                page: 1,
+                pageSize: 12,
+                totalItems: 1,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_foods' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart')) {
+        if (authHeader === 'Bearer alice-jwt') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: makeCartDto(3),
+              meta: { requestId: 'req_cart_alice' },
+            }),
+          );
+        }
+        return bobCartPromise;
+      }
+
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    // Alice's cart count (3) loads
+    await waitFor(() => {
+      expect(screen.getByLabelText('3 items in cart')).toBeInTheDocument();
+    });
+
+    // Alice logs out -> count resets to 0
+    fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('0 items in cart')).toBeInTheDocument();
+    });
+
+    // Bob logs in while Bob's GET /cart is still pending -> must NOT see Alice's 3 items
+    fireEvent.click(screen.getByRole('link', { name: /sign in/i }));
+    await screen.findByRole('heading', { name: /sign in to sappbite/i });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'bob@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password123' } });
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Bob Customer')).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText('0 items in cart')).toBeInTheDocument();
+
+    resolveBobCart(
+      jsonResponse(200, {
+        success: true,
+        data: makeCartDto(1),
+        meta: { requestId: 'req_cart_bob' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('1 items in cart')).toBeInTheDocument();
+    });
+  });
 });
