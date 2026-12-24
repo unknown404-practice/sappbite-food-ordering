@@ -41,6 +41,10 @@ describe('Admin shell & auth', () => {
     );
 
     expect(await screen.findByRole('heading', { name: /admin sign in/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /storefront/i })).toHaveAttribute(
+      'href',
+      'http://localhost:5174',
+    );
     expect(screen.getByLabelText(/email/i)).toBeEnabled();
     expect(screen.getByLabelText(/password/i)).toBeEnabled();
     expect(screen.getByRole('button', { name: /sign in/i })).toBeEnabled();

@@ -234,6 +234,47 @@ input:focus-visible {
   cursor: pointer;
 }
 
+.nav-portal-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-left: 0.25rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid #1e3550;
+  background: #102033;
+  color: #ffffff;
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    transform 150ms ease;
+}
+
+.nav-portal-link:hover {
+  background: #19314d;
+  border-color: #2c4c70;
+  transform: translateY(-1px);
+}
+
+.nav-portal-link:active {
+  transform: translateY(0);
+}
+
+.nav-portal-icon {
+  flex-shrink: 0;
+  transition: transform 150ms ease;
+}
+
+.nav-portal-link:hover .nav-portal-icon {
+  transform: translate(1px, -1px);
+}
+
 /* Main Container */
 .main-content {
   flex: 1;
@@ -1607,6 +1648,12 @@ input:focus-visible {
     margin-left: 0;
     justify-content: space-between;
     padding-top: var(--space-2);
+  }
+
+  .nav-portal-link {
+    margin-left: 0;
+    margin-top: var(--space-1);
+    width: 100%;
   }
 
   .cart-item-row {

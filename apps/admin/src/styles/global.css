@@ -212,6 +212,47 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.admin-portal-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: #eef4fc;
+  border: 1px solid #355e8f;
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    transform 150ms ease;
+}
+
+.admin-portal-link:hover {
+  background: #234770;
+  border-color: #5483ba;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.admin-portal-link:active {
+  transform: translateY(0);
+}
+
+.admin-portal-icon {
+  flex-shrink: 0;
+  transition: transform 150ms ease;
+}
+
+.admin-portal-link:hover .admin-portal-icon {
+  transform: translate(1px, -1px);
 }
 
 .admin-logout-btn {
@@ -223,6 +264,14 @@ textarea:focus-visible {
   font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.admin-logout-btn:hover {
+  background: #2b5485;
+  border-color: #4f7db3;
 }
 
 .dashboard-actions {
