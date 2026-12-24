@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Artisan Kathi Rolls">
+  <defs>
+    <linearGradient id="bg-rolls" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7ede1" />
+      <stop offset="100%" stop-color="#ebd9c3" />
+    </linearGradient>
+    <linearGradient id="wrap-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#eab875" />
+      <stop offset="100%" stop-color="#c9853b" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-rolls)" />
+  <ellipse cx="200" cy="166" rx="120" ry="74" fill="#d3bfaa" opacity="0.45" />
+  <ellipse cx="200" cy="154" rx="116" ry="70" fill="#fffaf2" stroke="#dfd0bd" stroke-width="3" />
+  <g transform="rotate(-14 185 142)">
+    <rect x="115" y="120" width="142" height="44" rx="22" fill="url(#wrap-gold)" stroke="#b3712b" stroke-width="2" />
+    <ellipse cx="255" cy="142" rx="12" ry="20" fill="#7c3e26" />
+    <circle cx="254" cy="136" r="6" fill="#d95a38" />
+    <circle cx="255" cy="148" r="5" fill="#639649" />
+  </g>
+  <g transform="rotate(-10 212 174)">
+    <rect x="132" y="154" width="142" height="44" rx="22" fill="url(#wrap-gold)" stroke="#b3712b" stroke-width="2" />
+    <ellipse cx="272" cy="176" rx="12" ry="20" fill="#7c3e26" />
+    <circle cx="271" cy="170" r="6" fill="#e67e22" />
+    <circle cx="272" cy="182" r="5" fill="#639649" />
+  </g>
+  <circle cx="118" cy="188" r="24" fill="#fffaf2" stroke="#dfd0bd" stroke-width="2" />
+  <circle cx="118" cy="188" r="17" fill="#5e9b52" />
+</svg>

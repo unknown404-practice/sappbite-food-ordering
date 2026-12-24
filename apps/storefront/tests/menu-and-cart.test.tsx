@@ -1,0 +1,547 @@
+import { DEFAULT_PRICING_POLICY, type CartDto, type FoodDto } from '@sappbite/contracts';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/app/App';
+import { setAccessToken } from '../src/lib/api-client';
+import { resolveStorefrontFoodImageSrc } from '../src/lib/food-assets';
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const CUSTOMER_USER = {
+  id: '65a000000000000000000010',
+  name: 'Alice Customer',
+  email: 'alice@example.com',
+  role: 'customer' as const,
+  isActive: true,
+  createdAt: '2026-12-22T00:00:00.000Z',
+  updatedAt: '2026-12-22T00:00:00.000Z',
+};
+
+const SALAD_FOOD: FoodDto = {
+  id: '65f0c1a9c4b0e12345678901',
+  name: 'Greek Garden Salad',
+  slug: 'greek-garden-salad',
+  description: 'Crisp cucumber, cherry tomatoes, Kalamata olives, feta, and lemon-oregano.',
+  pricePaise: 21900,
+  category: 'Salad',
+  imageKey: 'salad-greek-garden',
+  isAvailable: true,
+  isActive: true,
+  createdAt: '2026-12-23T00:00:00.000Z',
+  updatedAt: '2026-12-23T00:00:00.000Z',
+};
+
+const UNAVAILABLE_PASTA: FoodDto = {
+  id: '65f0c1a9c4b0e12345678902',
+  name: 'Truffle Fettuccine',
+  slug: 'truffle-fettuccine',
+  description: 'Silky ribbon pasta tossed with roasted mushroom cream and black truffle oil.',
+  pricePaise: 32900,
+  category: 'Pasta',
+  imageKey: 'pasta-truffle-fettuccine',
+  isAvailable: false,
+  isActive: true,
+  createdAt: '2026-12-23T00:00:00.000Z',
+  updatedAt: '2026-12-23T00:00:00.000Z',
+};
+
+function makeCartDto(quantity: number): CartDto {
+  if (quantity <= 0) {
+    return {
+      items: [],
+      itemCount: 0,
+      distinctItemCount: 0,
+      hasUnavailableItems: false,
+      notices: [],
+      pricing: {
+        subtotalPaise: 0,
+        deliveryFeePaise: 0,
+        taxPaise: 0,
+        discountPaise: 0,
+        totalPaise: 0,
+        currency: 'INR',
+      },
+      pricingPolicy: DEFAULT_PRICING_POLICY,
+      updatedAt: '2026-12-24T00:00:00.000Z',
+    };
+  }
+  const subtotal = SALAD_FOOD.pricePaise * quantity;
+  const tax = Math.round((subtotal * DEFAULT_PRICING_POLICY.taxRateBps) / 10_000);
+  const delivery = DEFAULT_PRICING_POLICY.deliveryFeePaise;
+  return {
+    items: [
+      {
+        foodId: SALAD_FOOD.id,
+        name: SALAD_FOOD.name,
+        slug: SALAD_FOOD.slug,
+        category: SALAD_FOOD.category,
+        imageKey: SALAD_FOOD.imageKey,
+        unitPricePaise: SALAD_FOOD.pricePaise,
+        quantity,
+        lineTotalPaise: subtotal,
+        isAvailable: true,
+      },
+    ],
+    itemCount: quantity,
+    distinctItemCount: 1,
+    hasUnavailableItems: false,
+    notices: [],
+    pricing: {
+      subtotalPaise: subtotal,
+      deliveryFeePaise: delivery,
+      taxPaise: tax,
+      discountPaise: 0,
+      totalPaise: subtotal + delivery + tax,
+      currency: 'INR',
+    },
+    pricingPolicy: DEFAULT_PRICING_POLICY,
+    updatedAt: '2026-12-24T00:00:00.000Z',
+  };
+}
+
+describe('Storefront Menu Discovery & Cart Experience', () => {
+  beforeEach(() => {
+    setAccessToken(null);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('resolves seeded imageKeys to local assets and uploaded imageKeys to API uploads', () => {
+    expect(
+      resolveStorefrontFoodImageSrc('salad-greek-garden', 'http://localhost:4001/api/v1'),
+    ).toBe('/assets/foods/salad.svg');
+    expect(resolveStorefrontFoodImageSrc('food-123.webp', 'http://localhost:4001/api/v1')).toBe(
+      'http://localhost:4001/api/v1/uploads/foods/food-123.webp',
+    );
+    expect(resolveStorefrontFoodImageSrc('../evil.webp', 'http://localhost:4001/api/v1')).toBe('');
+  });
+
+  it('supports menu filtering, search, pagination, quick-view, and disabled unavailable items', async () => {
+    const requestedUrls: string[] = [];
+    let failNextFoods = false;
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      requestedUrls.push(url);
+
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+            meta: { requestId: 'req_init' },
+          }),
+        );
+      }
+
+      if (url.includes('/foods?')) {
+        if (failNextFoods) {
+          failNextFoods = false;
+          return Promise.resolve(
+            jsonResponse(500, {
+              success: false,
+              error: { code: 'INTERNAL_SERVER_ERROR', message: 'Database hiccup.' },
+              meta: { requestId: 'req_err' },
+            }),
+          );
+        }
+
+        const parsed = new URL(url);
+        const search = parsed.searchParams.get('search');
+        const category = parsed.searchParams.get('category');
+        const page = Number(parsed.searchParams.get('page') ?? '1');
+
+        if (search === 'nonexistent') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                items: [],
+                pagination: {
+                  page: 1,
+                  pageSize: 12,
+                  totalItems: 0,
+                  totalPages: 0,
+                  hasNextPage: false,
+                  hasPreviousPage: false,
+                },
+              },
+              meta: { requestId: 'req_empty' },
+            }),
+          );
+        }
+
+        if (category === 'Pasta') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                items: [UNAVAILABLE_PASTA],
+                pagination: {
+                  page: 1,
+                  pageSize: 12,
+                  totalItems: 1,
+                  totalPages: 1,
+                  hasNextPage: false,
+                  hasPreviousPage: false,
+                },
+              },
+              meta: { requestId: 'req_pasta' },
+            }),
+          );
+        }
+
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: page === 1 ? [SALAD_FOOD] : [UNAVAILABLE_PASTA],
+              pagination: {
+                page,
+                pageSize: 12,
+                totalItems: 2,
+                totalPages: 2,
+                hasNextPage: page === 1,
+                hasPreviousPage: page > 1,
+              },
+            },
+            meta: { requestId: 'req_foods' },
+          }),
+        );
+      }
+
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/menu']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Greek Garden Salad')).toBeInTheDocument();
+    expect(screen.getByText('₹219.00')).toBeInTheDocument();
+
+    // Load more pagination
+    fireEvent.click(screen.getByRole('button', { name: /load more dishes/i }));
+    expect(await screen.findByText('Truffle Fettuccine')).toBeInTheDocument();
+
+    // Quick view dialog
+    fireEvent.click(screen.getByRole('button', { name: /view details for greek garden salad/i }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /close dialog/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Filter by Pasta -> unavailable item has disabled button
+    fireEvent.click(screen.getByRole('button', { name: 'Pasta' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Unavailable' })).toBeDisabled();
+    });
+
+    // Search with empty result -> EmptyState + Reset
+    fireEvent.change(screen.getByLabelText(/search dishes/i), {
+      target: { value: 'nonexistent' },
+    });
+    fireEvent.submit(screen.getByRole('search'));
+    expect(await screen.findByText(/no dishes match your filters/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /reset all filters/i }));
+    expect(await screen.findByText('Greek Garden Salad')).toBeInTheDocument();
+  });
+
+  it('adds items to cart, updates header count, manages quantities, and clears cart', async () => {
+    let cartQty = 0;
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: CUSTOMER_USER,
+              accessToken: 'customer-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_auth' },
+          }),
+        );
+      }
+
+      if (url.includes('/foods?')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD],
+              pagination: {
+                page: 1,
+                pageSize: 12,
+                totalItems: 1,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_foods' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart') && method === 'GET') {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: makeCartDto(cartQty),
+            meta: { requestId: 'req_cart_get' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart/items') && method === 'POST') {
+        cartQty += 1;
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: makeCartDto(cartQty),
+            meta: { requestId: 'req_cart_add' },
+          }),
+        );
+      }
+
+      if (url.includes('/cart/items/') && method === 'PATCH') {
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+          quantity: number;
+        };
+        cartQty = body.quantity;
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: makeCartDto(cartQty),
+            meta: { requestId: 'req_cart_patch' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart') && method === 'DELETE') {
+        cartQty = 0;
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: makeCartDto(0),
+            meta: { requestId: 'req_cart_clear' },
+          }),
+        );
+      }
+
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/menu']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Greek Garden Salad')).toBeInTheDocument();
+
+    // Add to cart
+    fireEvent.click(screen.getByRole('button', { name: /add to cart/i }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('1 items in cart')).toBeInTheDocument();
+    });
+
+    // Navigate to Cart page
+    fireEvent.click(screen.getAllByRole('link', { name: /cart/i })[0]!);
+    expect(await screen.findByRole('heading', { name: 'Cart (1)' })).toBeInTheDocument();
+
+    // Increment quantity to 2
+    fireEvent.click(
+      screen.getByRole('button', { name: /increase quantity of greek garden salad/i }),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Cart (2)' })).toBeInTheDocument();
+    });
+    expect(screen.getAllByText('₹40.00').length).toBeGreaterThanOrEqual(1); // Delivery fee
+    expect(screen.getByText('₹21.90')).toBeInTheDocument(); // 5% GST of 438.00
+    expect(screen.getByText('₹499.90')).toBeInTheDocument(); // Total
+
+    // Clear cart -> EmptyState with Browse menu link
+    fireEvent.click(screen.getByRole('button', { name: /clear cart/i }));
+    expect(await screen.findByText(/your cart is empty/i)).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /browse menu/i })[0]!).toHaveAttribute(
+      'href',
+      '/menu',
+    );
+  });
+
+  it('prevents a stale GET /cart response from overwriting a newer cart mutation', async () => {
+    let resolveStaleGet!: (value: Response) => void;
+    const staleGetPromise = new Promise<Response>((resolve) => {
+      resolveStaleGet = resolve;
+    });
+    let getCount = 0;
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: CUSTOMER_USER,
+              accessToken: 'customer-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_auth' },
+          }),
+        );
+      }
+
+      if (url.includes('/foods?')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD],
+              pagination: {
+                page: 1,
+                pageSize: 12,
+                totalItems: 1,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_foods' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart') && method === 'GET') {
+        getCount += 1;
+        if (getCount === 1) {
+          return staleGetPromise;
+        }
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: makeCartDto(1),
+            meta: { requestId: 'req_cart_get_2' },
+          }),
+        );
+      }
+
+      if (url.endsWith('/cart/items') && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: makeCartDto(1),
+            meta: { requestId: 'req_cart_add' },
+          }),
+        );
+      }
+
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/menu']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Greek Garden Salad')).toBeInTheDocument();
+
+    // User adds item while initial GET /cart is still pending
+    fireEvent.click(screen.getByRole('button', { name: /add to cart/i }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('1 items in cart')).toBeInTheDocument();
+    });
+
+    // Now resolve the older GET /cart with 0 items; count MUST remain 1
+    resolveStaleGet(
+      jsonResponse(200, {
+        success: true,
+        data: makeCartDto(0),
+        meta: { requestId: 'req_cart_stale' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('1 items in cart')).toBeInTheDocument();
+    });
+  });
+
+  it('renders HomePage featured dishes and retries on API error', async () => {
+    let shouldFail = true;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+            meta: { requestId: 'req_init' },
+          }),
+        );
+      }
+      if (url.includes('/foods?')) {
+        if (shouldFail) {
+          shouldFail = false;
+          return Promise.resolve(
+            jsonResponse(503, {
+              success: false,
+              error: { code: 'SERVICE_UNAVAILABLE', message: 'Catalog temporarily unavailable.' },
+              meta: { requestId: 'req_err' },
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD],
+              pagination: {
+                page: 1,
+                pageSize: 6,
+                totalItems: 1,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_ok' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/catalog temporarily unavailable/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findByText('Greek Garden Salad')).toBeInTheDocument();
+  });
+});

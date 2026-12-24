@@ -39,19 +39,22 @@ describe('Storefront shell', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-  it('renders branding, primary navigation, and simulation notice on home route', () => {
+  it('renders branding, primary navigation, and simulation notice on home route', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <App />
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('heading', { name: /fresh ordering/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /honest kitchen craft/i })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: /primary navigation/i })).toBeInTheDocument();
     expect(screen.getByText(/SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /popular on the menu/i })).toBeInTheDocument();
+    });
   });
 
-  it('renders honest placeholder for /menu route', () => {
+  it('renders live menu page on /menu route', async () => {
     render(
       <MemoryRouter initialEntries={['/menu']}>
         <App />
@@ -59,7 +62,10 @@ describe('Storefront shell', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Menu' })).toBeInTheDocument();
-    expect(screen.getByText(/GET \/api\/v1\/foods/i)).toBeInTheDocument();
+    expect(screen.getByRole('search')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
+    });
   });
 
   it('renders 404 page for unknown routes', () => {

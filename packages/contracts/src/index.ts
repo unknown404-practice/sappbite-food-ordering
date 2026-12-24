@@ -452,3 +452,97 @@ export function resolveFoodImageUrl(imageKey: string, apiBaseUrl: string): strin
   }
   return `${normalizedBase}/uploads/foods/${encodeURIComponent(imageKey)}`;
 }
+
+export const CART_MAX_DISTINCT_ITEMS = 50 as const;
+export const CART_MAX_ITEM_QUANTITY = 50 as const;
+
+export const DEFAULT_PRICING_POLICY = {
+  currency: 'INR',
+  deliveryFeePaise: 4000,
+  taxRateBps: 500,
+} as const;
+
+export const OBJECT_ID_PATTERN = /^[a-fA-F0-9]{24}$/;
+
+export const objectIdSchema = z
+  .string()
+  .trim()
+  .regex(OBJECT_ID_PATTERN, 'Invalid resource ID format.');
+
+export const cartQuantitySchema = z
+  .number()
+  .int('Quantity must be a whole number.')
+  .min(1, 'Quantity must be at least 1.')
+  .max(CART_MAX_ITEM_QUANTITY, `Quantity cannot exceed ${CART_MAX_ITEM_QUANTITY}.`);
+
+export const addCartItemRequestSchema = z
+  .object({
+    foodId: objectIdSchema,
+    quantity: cartQuantitySchema.default(1),
+  })
+  .strict();
+
+export type AddCartItemRequest = z.infer<typeof addCartItemRequestSchema>;
+
+export const updateCartItemRequestSchema = z
+  .object({
+    quantity: cartQuantitySchema,
+  })
+  .strict();
+
+export type UpdateCartItemRequest = z.infer<typeof updateCartItemRequestSchema>;
+
+export const cartItemDtoSchema = z.object({
+  foodId: z.string().min(1),
+  name: z.string().min(1),
+  slug: z.string().min(1),
+  category: foodCategorySchema,
+  imageKey: z.string().min(1),
+  unitPricePaise: z.number().int().positive(),
+  quantity: cartQuantitySchema,
+  lineTotalPaise: z.number().int().nonnegative(),
+  isAvailable: z.boolean(),
+});
+
+export type CartItemDto = z.infer<typeof cartItemDtoSchema>;
+
+export const cartPricingSchema = z.object({
+  subtotalPaise: z.number().int().nonnegative(),
+  deliveryFeePaise: z.number().int().nonnegative(),
+  taxPaise: z.number().int().nonnegative(),
+  discountPaise: z.number().int().nonnegative(),
+  totalPaise: z.number().int().nonnegative(),
+  currency: z.literal('INR'),
+});
+
+export type CartPricing = z.infer<typeof cartPricingSchema>;
+
+export const cartPricingPolicySchema = z.object({
+  currency: z.literal('INR'),
+  deliveryFeePaise: z.number().int().nonnegative(),
+  taxRateBps: z.number().int().nonnegative(),
+});
+
+export type CartPricingPolicy = z.infer<typeof cartPricingPolicySchema>;
+
+export const cartNoticeSchema = z.object({
+  code: z.enum(['FOOD_REMOVED', 'FOOD_UNAVAILABLE']),
+  foodId: z.string().min(1),
+  message: z.string().min(1),
+});
+
+export type CartNotice = z.infer<typeof cartNoticeSchema>;
+
+export const cartDtoSchema = z.object({
+  items: z.array(cartItemDtoSchema),
+  itemCount: z.number().int().nonnegative(),
+  distinctItemCount: z.number().int().nonnegative(),
+  hasUnavailableItems: z.boolean(),
+  notices: z.array(cartNoticeSchema),
+  pricing: cartPricingSchema,
+  pricingPolicy: cartPricingPolicySchema,
+  updatedAt: z.iso.datetime().nullable(),
+});
+
+export type CartDto = z.infer<typeof cartDtoSchema>;
+export const cartResponseSchema = apiSuccessSchema(cartDtoSchema);
