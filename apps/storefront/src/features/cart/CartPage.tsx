@@ -242,14 +242,15 @@ export function CartPage() {
             <Link className="btn btn-secondary btn-block" to="/menu">
               Add more dishes
             </Link>
-            <Button
-              variant="primary"
-              fullWidth
-              disabled={cart.hasUnavailableItems || cart.pricing.totalPaise === 0}
-              title="Delivery & synthetic checkout arrive in Day 6–7"
-            >
-              Checkout (Day 6)
-            </Button>
+            {cart.hasUnavailableItems || cart.pricing.totalPaise === 0 ? (
+              <Button variant="primary" fullWidth disabled>
+                Proceed to checkout
+              </Button>
+            ) : (
+              <Link className="btn btn-primary btn-block" to="/checkout">
+                Proceed to checkout
+              </Link>
+            )}
           </div>
           <p className="summary-policy-note">
             All prices and totals are calculated on the server in INR paise.

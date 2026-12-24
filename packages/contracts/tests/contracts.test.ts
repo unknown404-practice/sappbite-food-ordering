@@ -3,25 +3,34 @@ import {
   addCartItemRequestSchema,
   adminDashboardSummaryResponseSchema,
   adminFoodListQuerySchema,
+  adminOrderListQuerySchema,
   apiErrorResponseSchema,
   authMeResponseSchema,
   authSessionResponseSchema,
   CART_MAX_ITEM_QUANTITY,
   cartResponseSchema,
   createFoodRequestSchema,
+  createOrderRequestSchema,
   DEFAULT_PRICING_POLICY,
   deleteFoodResponseSchema,
+  deliveryAddressSchema,
   FOOD_CATEGORIES,
   foodDetailResponseSchema,
   foodListQuerySchema,
   foodListResponseSchema,
   formatINR,
   healthResponseSchema,
+  idempotencyKeySchema,
+  internationalPhoneSchema,
   isSafeImageKey,
   loginRequestSchema,
   logoutResponseSchema,
   normalizeEmail,
+  orderDetailResponseSchema,
+  orderListQuerySchema,
+  orderListResponseSchema,
   PAYMENT_MODE,
+  postalCodeSchema,
   readinessResponseSchema,
   registerRequestSchema,
   resolveFoodImageUrl,
@@ -494,5 +503,151 @@ describe('@sappbite/contracts', () => {
         meta: { requestId: 'req_cart_1' },
       }).success,
     ).toBe(true);
+  });
+
+  it('validates delivery address, international phone numbers, idempotency key, and order DTOs', () => {
+    expect(internationalPhoneSchema.safeParse('+91 98765 43210').success).toBe(true);
+    expect(internationalPhoneSchema.safeParse('+1 (415) 555-2671').success).toBe(true);
+    expect(internationalPhoneSchema.safeParse('0000000000').success).toBe(false);
+    expect(internationalPhoneSchema.safeParse('12345').success).toBe(false);
+    expect(internationalPhoneSchema.safeParse('+0987654321').success).toBe(false);
+    expect(internationalPhoneSchema.safeParse('98765abcde').success).toBe(false);
+
+    expect(postalCodeSchema.safeParse('560001').success).toBe(true);
+    expect(postalCodeSchema.safeParse('SW1A 1AA').success).toBe(true);
+    expect(postalCodeSchema.safeParse('---').success).toBe(false);
+
+    const parsedAddress = deliveryAddressSchema.safeParse({
+      recipientName: '  Aarav Sharma ',
+      email: '  AARAV@Example.COM ',
+      phone: '+91 98765   43210',
+      addressLine1: '42 MG Road, Indiranagar',
+      addressLine2: '   ',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      postalCode: '560038',
+      instructions: '',
+    });
+    expect(parsedAddress.success).toBe(true);
+    if (parsedAddress.success) {
+      expect(parsedAddress.data.email).toBe('aarav@example.com');
+      expect(parsedAddress.data.phone).toBe('+91 98765 43210');
+      expect(parsedAddress.data.addressLine2).toBeUndefined();
+      expect(parsedAddress.data.instructions).toBeUndefined();
+    }
+
+    // Rejects client-supplied pricing or status fields on order creation
+    expect(
+      createOrderRequestSchema.safeParse({
+        deliveryAddress: {
+          recipientName: 'Aarav Sharma',
+          email: 'aarav@example.com',
+          phone: '+91 98765 43210',
+          addressLine1: '42 MG Road, Indiranagar',
+          city: 'Bengaluru',
+          state: 'Karnataka',
+          postalCode: '560038',
+        },
+        totalPaise: 100,
+      }).success,
+    ).toBe(false);
+
+    expect(idempotencyKeySchema.safeParse('order-key-12345678').success).toBe(true);
+    expect(idempotencyKeySchema.safeParse('short').success).toBe(false);
+    expect(idempotencyKeySchema.safeParse('bad key with spaces').success).toBe(false);
+
+    const orderQuery = orderListQuerySchema.parse({});
+    expect(orderQuery.page).toBe(1);
+    expect(orderQuery.pageSize).toBe(10);
+
+    const adminQuery = adminOrderListQuerySchema.parse({
+      status: 'PENDING_PAYMENT',
+      dateFrom: '2026-12-20',
+    });
+    expect(adminQuery.pageSize).toBe(20);
+    expect(adminQuery.status).toBe('PENDING_PAYMENT');
+
+    const orderDto = {
+      id: '65f0c1a9c4b0e1234567890b',
+      orderNumber: 'SB-20261224-A1B2C3',
+      userId: '65f0c1a9c4b0e12345678901',
+      items: [
+        {
+          foodId: '65f0c1a9c4b0e1234567890a',
+          name: 'Greek Garden Salad',
+          imageKey: 'salad-greek-garden',
+          unitPricePaise: 21900,
+          quantity: 2,
+          lineTotalPaise: 43800,
+        },
+      ],
+      deliveryAddress: {
+        recipientName: 'Aarav Sharma',
+        email: 'aarav@example.com',
+        phone: '+91 98765 43210',
+        addressLine1: '42 MG Road, Indiranagar',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        postalCode: '560038',
+      },
+      pricing: {
+        subtotalPaise: 43800,
+        deliveryFeePaise: 4000,
+        taxPaise: 2190,
+        discountPaise: 0,
+        totalPaise: 49990,
+        currency: 'INR' as const,
+      },
+      currency: 'INR' as const,
+      orderStatus: 'PENDING_PAYMENT' as const,
+      paymentStatus: 'NOT_STARTED' as const,
+      isPaymentSimulated: true as const,
+      paymentNotice: SIMULATION_NOTICE,
+      statusHistory: [
+        {
+          toStatus: 'PENDING_PAYMENT' as const,
+          actorRole: 'customer' as const,
+          actorId: '65f0c1a9c4b0e12345678901',
+          reason: 'Order created awaiting simulated payment',
+          changedAt: '2026-12-24T10:00:00.000Z',
+        },
+      ],
+      createdAt: '2026-12-24T10:00:00.000Z',
+      updatedAt: '2026-12-24T10:00:00.000Z',
+    };
+
+    expect(
+      orderDetailResponseSchema.safeParse({
+        success: true,
+        data: orderDto,
+        meta: { requestId: 'req_ord_1' },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      orderListResponseSchema.safeParse({
+        success: true,
+        data: {
+          items: [orderDto],
+          pagination: {
+            page: 1,
+            pageSize: 10,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        },
+        meta: { requestId: 'req_ord_2' },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects impossible calendar dates in adminOrderListQuerySchema while accepting valid dates', () => {
+    expect(
+      adminOrderListQuerySchema.safeParse({ dateFrom: '2026-02-28', dateTo: '2026-12-31' }).success,
+    ).toBe(true);
+    expect(adminOrderListQuerySchema.safeParse({ dateFrom: '2026-02-30' }).success).toBe(false);
+    expect(adminOrderListQuerySchema.safeParse({ dateTo: '2026-99-99' }).success).toBe(false);
   });
 });

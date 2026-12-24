@@ -8,27 +8,11 @@ import { LoginPage, RegisterPage } from '../features/auth/AuthPages';
 import { RequireAuth } from '../features/auth/RequireAuth';
 import { CartProvider } from '../features/cart/CartContext';
 import { CartPage } from '../features/cart/CartPage';
+import { CheckoutPage } from '../features/checkout/CheckoutPage';
 import { HomePage } from '../features/menu/HomePage';
 import { MenuPage } from '../features/menu/MenuPage';
-
-interface PlaceholderRouteProps {
-  title: string;
-  milestone: string;
-  description: string;
-}
-
-function PlaceholderRoute({ title, milestone, description }: PlaceholderRouteProps) {
-  return (
-    <section className="route-panel" aria-labelledby="route-heading">
-      <p className="eyebrow">{milestone}</p>
-      <h1 id="route-heading">{title}</h1>
-      <p>{description}</p>
-      <Link className="btn btn-secondary" to="/">
-        Back to home
-      </Link>
-    </section>
-  );
-}
+import { OrderDetailPage } from '../features/orders/OrderDetailPage';
+import { OrdersPage } from '../features/orders/OrdersPage';
 
 function NotFoundPage() {
   return (
@@ -67,14 +51,26 @@ function StorefrontShell() {
             }
           />
           <Route
+            path="/checkout"
+            element={
+              <RequireAuth>
+                <CheckoutPage />
+              </RequireAuth>
+            }
+          />
+          <Route
             path="/orders"
             element={
               <RequireAuth>
-                <PlaceholderRoute
-                  title="Orders"
-                  milestone="Scheduled: Day 6 & Day 7"
-                  description="Order history, delivery snapshots, and synthetic payment simulation results will appear here once order APIs and the internal simulator are built."
-                />
+                <OrdersPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/orders/:orderId"
+            element={
+              <RequireAuth>
+                <OrderDetailPage />
               </RequireAuth>
             }
           />

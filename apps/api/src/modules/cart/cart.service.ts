@@ -6,40 +6,13 @@ import {
   type CartDto,
   type CartItemDto,
   type CartNotice,
-  type CartPricing,
   type UpdateCartItemRequest,
 } from '@sappbite/contracts';
 import { Types } from 'mongoose';
 import { AppError } from '../../middleware/error-handler.js';
 import { CartModel, type CartItemDocument, type HydratedCart } from '../../models/cart.model.js';
 import { FoodModel, type FoodDtoSource } from '../../models/food.model.js';
-
-export function calculateCartPricing(subtotalPaise: number): CartPricing {
-  if (subtotalPaise <= 0) {
-    return {
-      subtotalPaise: 0,
-      deliveryFeePaise: 0,
-      taxPaise: 0,
-      discountPaise: 0,
-      totalPaise: 0,
-      currency: DEFAULT_PRICING_POLICY.currency,
-    };
-  }
-
-  const deliveryFeePaise = DEFAULT_PRICING_POLICY.deliveryFeePaise;
-  const taxPaise = Math.round((subtotalPaise * DEFAULT_PRICING_POLICY.taxRateBps) / 10_000);
-  const discountPaise = 0;
-  const totalPaise = subtotalPaise + deliveryFeePaise + taxPaise - discountPaise;
-
-  return {
-    subtotalPaise,
-    deliveryFeePaise,
-    taxPaise,
-    discountPaise,
-    totalPaise,
-    currency: DEFAULT_PRICING_POLICY.currency,
-  };
-}
+import { calculateCartPricing } from '../orders/pricing.service.js';
 
 const MAX_CONCURRENCY_RETRIES = 5;
 

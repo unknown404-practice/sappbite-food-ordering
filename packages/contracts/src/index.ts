@@ -602,3 +602,229 @@ export const cartDtoSchema = z.object({
 
 export type CartDto = z.infer<typeof cartDtoSchema>;
 export const cartResponseSchema = apiSuccessSchema(cartDtoSchema);
+
+export const ORDER_MAX_DISTINCT_ITEMS = CART_MAX_DISTINCT_ITEMS;
+export const ORDER_MAX_ITEM_QUANTITY = CART_MAX_ITEM_QUANTITY;
+
+export const internationalPhoneSchema = z
+  .string()
+  .trim()
+  .min(7, 'Phone number must be at least 7 characters.')
+  .max(24, 'Phone number must be at most 24 characters.')
+  .regex(
+    /^\+?[\d\s().-]+$/,
+    'Phone number may only contain digits, spaces, parentheses, hyphens, and an optional leading +.',
+  )
+  .refine((value) => {
+    const digits = value.replace(/\D/g, '');
+    if (digits.length < 7 || digits.length > 15) {
+      return false;
+    }
+    if (value.startsWith('+') && digits.startsWith('0')) {
+      return false;
+    }
+    if (/^(\d)\1+$/.test(digits)) {
+      return false;
+    }
+    return true;
+  }, 'Please enter a valid international phone number (7 to 15 digits).')
+  .transform((value) => value.replace(/\s+/g, ' '));
+
+export const postalCodeSchema = z
+  .string()
+  .trim()
+  .min(3, 'Postal code must be at least 3 characters.')
+  .max(20, 'Postal code must be at most 20 characters.')
+  .regex(/^[A-Za-z0-9][A-Za-z0-9\s-]*[A-Za-z0-9]$/, 'Please enter a valid postal code.')
+  .refine(
+    (value) => value.replace(/[^A-Za-z0-9]/g, '').length >= 3,
+    'Postal code must contain at least 3 letters or numbers.',
+  )
+  .transform((value) => value.replace(/\s+/g, ' '));
+
+export const deliveryAddressSchema = z
+  .object({
+    recipientName: z
+      .string()
+      .trim()
+      .min(2, 'Full name must be at least 2 characters.')
+      .max(100, 'Full name must be at most 100 characters.'),
+    email: normalizedEmailSchema,
+    phone: internationalPhoneSchema,
+    addressLine1: z
+      .string()
+      .trim()
+      .min(5, 'Address line 1 must be at least 5 characters.')
+      .max(200, 'Address line 1 must be at most 200 characters.'),
+    addressLine2: z
+      .string()
+      .trim()
+      .max(200, 'Address line 2 must be at most 200 characters.')
+      .optional()
+      .transform((value) => (value === undefined || value === '' ? undefined : value)),
+    city: z
+      .string()
+      .trim()
+      .min(2, 'City must be at least 2 characters.')
+      .max(100, 'City must be at most 100 characters.'),
+    state: z
+      .string()
+      .trim()
+      .min(2, 'State must be at least 2 characters.')
+      .max(100, 'State must be at most 100 characters.'),
+    postalCode: postalCodeSchema,
+    instructions: z
+      .string()
+      .trim()
+      .max(300, 'Delivery instructions must be at most 300 characters.')
+      .optional()
+      .transform((value) => (value === undefined || value === '' ? undefined : value)),
+  })
+  .strict();
+
+export type DeliveryAddressInput = z.input<typeof deliveryAddressSchema>;
+export type DeliveryAddress = z.output<typeof deliveryAddressSchema>;
+
+export const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8, 'Idempotency-Key must be at least 8 characters.')
+  .max(128, 'Idempotency-Key must be at most 128 characters.')
+  .regex(/^[a-zA-Z0-9._:-]+$/, 'Idempotency-Key contains invalid characters.');
+
+export const createOrderRequestSchema = z
+  .object({
+    deliveryAddress: deliveryAddressSchema,
+  })
+  .strict();
+
+export type CreateOrderRequest = z.infer<typeof createOrderRequestSchema>;
+
+export const orderItemSnapshotDtoSchema = z.object({
+  foodId: z.string().min(1),
+  name: z.string().min(1),
+  imageKey: z.string().min(1),
+  unitPricePaise: z.number().int().positive(),
+  quantity: cartQuantitySchema,
+  lineTotalPaise: z.number().int().positive(),
+});
+
+export type OrderItemSnapshotDto = z.infer<typeof orderItemSnapshotDtoSchema>;
+
+export const deliveryAddressSnapshotDtoSchema = z.object({
+  recipientName: z.string().min(1),
+  email: z.email(),
+  phone: z.string().min(1),
+  addressLine1: z.string().min(1),
+  addressLine2: z.string().optional(),
+  city: z.string().min(1),
+  state: z.string().min(1),
+  postalCode: z.string().min(1),
+  instructions: z.string().optional(),
+});
+
+export type DeliveryAddressSnapshotDto = z.infer<typeof deliveryAddressSnapshotDtoSchema>;
+
+export const orderPricingSnapshotDtoSchema = cartPricingSchema;
+export type OrderPricingSnapshotDto = z.infer<typeof orderPricingSnapshotDtoSchema>;
+
+export const orderStatusHistoryEntryDtoSchema = z.object({
+  fromStatus: orderStatusSchema.optional(),
+  toStatus: orderStatusSchema,
+  actorRole: z.enum(['customer', 'admin', 'system']),
+  actorId: z.string().min(1).optional(),
+  reason: z.string().optional(),
+  changedAt: z.iso.datetime(),
+});
+
+export type OrderStatusHistoryEntryDto = z.infer<typeof orderStatusHistoryEntryDtoSchema>;
+
+export const orderDtoSchema = z.object({
+  id: z.string().min(1),
+  orderNumber: z.string().min(1),
+  userId: z.string().min(1),
+  items: z.array(orderItemSnapshotDtoSchema).min(1),
+  deliveryAddress: deliveryAddressSnapshotDtoSchema,
+  pricing: orderPricingSnapshotDtoSchema,
+  currency: z.literal('INR'),
+  orderStatus: orderStatusSchema,
+  paymentStatus: paymentStatusSchema,
+  latestPaymentAttemptId: z.string().min(1).optional(),
+  isPaymentSimulated: z.literal(true),
+  paymentNotice: z.literal(SIMULATION_NOTICE),
+  statusHistory: z.array(orderStatusHistoryEntryDtoSchema),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export type OrderDto = z.infer<typeof orderDtoSchema>;
+
+export const orderListQuerySchema = z.object({
+  status: orderStatusSchema.optional(),
+  page: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d{0,4}$/, 'page must be a positive integer')
+    .transform((value) => Number.parseInt(value, 10))
+    .default(1),
+  pageSize: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d{0,1}$/, 'pageSize must be between 1 and 50')
+    .transform((value) => Number.parseInt(value, 10))
+    .refine((value) => value >= 1 && value <= 50, 'pageSize must be between 1 and 50')
+    .default(10),
+});
+
+export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
+
+function isValidCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+const dateFilterSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) => isValidCalendarDate(value) || z.iso.datetime().safeParse(value).success,
+    'Date filter must be a valid YYYY-MM-DD date or an ISO-8601 UTC datetime.',
+  );
+
+export const adminOrderListQuerySchema = orderListQuerySchema.extend({
+  paymentStatus: paymentStatusSchema.optional(),
+  search: z.string().trim().min(1).max(100).optional(),
+  dateFrom: dateFilterSchema.optional(),
+  dateTo: dateFilterSchema.optional(),
+  pageSize: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d{0,1}$/, 'pageSize must be between 1 and 50')
+    .transform((value) => Number.parseInt(value, 10))
+    .refine((value) => value >= 1 && value <= 50, 'pageSize must be between 1 and 50')
+    .default(20),
+});
+
+export type AdminOrderListQuery = z.infer<typeof adminOrderListQuerySchema>;
+
+export const orderListDataSchema = z.object({
+  items: z.array(orderDtoSchema),
+  pagination: paginationMetaSchema,
+});
+
+export type OrderListData = z.infer<typeof orderListDataSchema>;
+
+export const orderListResponseSchema = apiSuccessSchema(orderListDataSchema);
+export const orderDetailResponseSchema = apiSuccessSchema(orderDtoSchema);

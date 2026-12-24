@@ -127,34 +127,82 @@ describe('Storefront shell', () => {
   });
 
   it('restores authenticated customer session on refresh and allows logout without localStorage', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
+    const fetchMock = vi.fn().mockImplementation((input: string | URL | Request) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: {
+                id: '65a000000000000000000010',
+                name: 'Alice Customer',
+                email: 'alice@example.com',
+                role: 'customer',
+                isActive: true,
+                createdAt: '2026-12-22T00:00:00.000Z',
+                updatedAt: '2026-12-22T00:00:00.000Z',
+              },
+              accessToken: 'memory-only-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_refresh' },
+          }),
+        );
+      }
+      if (url.includes('/orders')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [],
+              pagination: {
+                page: 1,
+                pageSize: 10,
+                totalItems: 0,
+                totalPages: 0,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_orders' },
+          }),
+        );
+      }
+      if (url.includes('/auth/logout')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { loggedOut: true },
+            meta: { requestId: 'req_logout' },
+          }),
+        );
+      }
+      return Promise.resolve(
         jsonResponse(200, {
           success: true,
           data: {
-            user: {
-              id: '65a000000000000000000010',
-              name: 'Alice Customer',
-              email: 'alice@example.com',
-              role: 'customer',
-              isActive: true,
-              createdAt: '2026-12-22T00:00:00.000Z',
-              updatedAt: '2026-12-22T00:00:00.000Z',
+            items: [],
+            itemCount: 0,
+            distinctItemCount: 0,
+            hasUnavailableItems: false,
+            notices: [],
+            pricing: {
+              subtotalPaise: 0,
+              deliveryFeePaise: 0,
+              taxPaise: 0,
+              discountPaise: 0,
+              totalPaise: 0,
+              currency: 'INR',
             },
-            accessToken: 'memory-only-jwt',
-            expiresInSeconds: 900,
+            pricingPolicy: { currency: 'INR', deliveryFeePaise: 4000, taxRateBps: 500 },
+            updatedAt: null,
           },
-          meta: { requestId: 'req_refresh' },
-        }),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse(200, {
-          success: true,
-          data: { loggedOut: true },
-          meta: { requestId: 'req_logout' },
+          meta: { requestId: 'req_cart' },
         }),
       );
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     render(
