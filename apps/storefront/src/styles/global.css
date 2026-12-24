@@ -449,7 +449,7 @@ input:focus-visible {
   transform: scale(1.02);
 }
 
-.food-card-media-btn:hover .food-image-el,
+.food-card-image-trigger:hover .food-image-el,
 .category-tile:hover .category-tile-img {
   transform: scale(1.03);
 }
@@ -553,6 +553,7 @@ input:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 0.25s ease;
 }
 
 .food-image-fallback {
