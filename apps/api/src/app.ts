@@ -14,6 +14,8 @@ import { createAdminFoodsRouter } from './modules/foods/admin-foods.routes.js';
 import { createFoodsRouter } from './modules/foods/foods.routes.js';
 import { createAdminOrdersRouter } from './modules/orders/admin-orders.routes.js';
 import { createOrdersRouter } from './modules/orders/orders.routes.js';
+import { createPaymentSimulatorRouter } from './modules/payment-simulator/payment-simulator.controller.js';
+import type { PaymentSimulatorConfig } from './modules/payment-simulator/payment-simulator.types.js';
 import { createUploadsRouter } from './modules/uploads/uploads.routes.js';
 import { createHealthRouter } from './routes/health.js';
 
@@ -34,6 +36,7 @@ export interface CreateAppOptions {
   authRateLimitMax?: CreateAuthRouterOptions['rateLimitMax'];
   uploadDir?: string;
   maxUploadBytes?: number;
+  paymentSimulator?: PaymentSimulatorConfig;
   registerExtraRoutes?: (app: Express, authConfig: AuthTokenConfig) => void;
 }
 
@@ -136,6 +139,13 @@ export function createApp(options: CreateAppOptions): Express {
   app.use(API_PREFIX, createOrdersRouter({ authConfig }));
   app.use(API_PREFIX, createAdminFoodsRouter({ authConfig, uploadDir }));
   app.use(API_PREFIX, createAdminOrdersRouter({ authConfig }));
+  app.use(
+    API_PREFIX,
+    createPaymentSimulatorRouter({
+      authConfig,
+      ...(options.paymentSimulator ? { simulatorConfig: options.paymentSimulator } : {}),
+    }),
+  );
   app.use(API_PREFIX, createUploadsRouter({ authConfig, uploadDir, maxUploadBytes }));
 
   if (options.registerExtraRoutes) {

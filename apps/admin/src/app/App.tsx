@@ -5,6 +5,8 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { RequireAdmin } from '../features/auth/RequireAdmin';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { FoodsPage } from '../features/foods/FoodsPage';
+import { OrderDetailPage } from '../features/orders/OrderDetailPage';
+import { OrdersPage } from '../features/orders/OrdersPage';
 import { STOREFRONT_URL } from '../lib/env';
 
 function NotFoundPage() {
@@ -40,6 +42,9 @@ function AdminShell() {
                 </NavLink>
                 <NavLink className="admin-nav-link" to="/foods">
                   Foods
+                </NavLink>
+                <NavLink className="admin-nav-link" to="/orders">
+                  Orders
                 </NavLink>
               </nav>
             ) : null}
@@ -96,6 +101,22 @@ function AdminShell() {
             element={
               <RequireAdmin>
                 <FoodsPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/orders"
+            element={
+              <RequireAdmin>
+                <OrdersPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/orders/:orderId"
+            element={
+              <RequireAdmin>
+                <OrderDetailPage />
               </RequireAdmin>
             }
           />

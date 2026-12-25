@@ -828,3 +828,137 @@ export type OrderListData = z.infer<typeof orderListDataSchema>;
 
 export const orderListResponseSchema = apiSuccessSchema(orderListDataSchema);
 export const orderDetailResponseSchema = apiSuccessSchema(orderDtoSchema);
+
+export const SIMULATOR_VERSION = '1.0.0' as const;
+
+export const PAYMENT_RESOLVE_OUTCOMES = ['APPROVE', 'DECLINE', 'CANCEL', 'TIMEOUT'] as const;
+export type PaymentResolveOutcome = (typeof PAYMENT_RESOLVE_OUTCOMES)[number];
+export const paymentResolveOutcomeSchema = z.enum(PAYMENT_RESOLVE_OUTCOMES);
+
+export const ADMIN_ORDER_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
+  PENDING_PAYMENT: ['CANCELLED'],
+  CONFIRMED: ['PREPARING', 'CANCELLED'],
+  PREPARING: ['READY', 'CANCELLED'],
+  READY: ['OUT_FOR_DELIVERY', 'CANCELLED'],
+  OUT_FOR_DELIVERY: ['DELIVERED'],
+  DELIVERED: [],
+  CANCELLED: [],
+};
+
+export function getAllowedAdminOrderTransitions(
+  orderStatus: OrderStatus,
+  paymentStatus: PaymentStatus,
+): readonly OrderStatus[] {
+  const candidates = ADMIN_ORDER_TRANSITIONS[orderStatus];
+  if (orderStatus === 'PENDING_PAYMENT') {
+    return candidates;
+  }
+  if (paymentStatus !== 'SIMULATED_SUCCEEDED') {
+    return [];
+  }
+  return candidates;
+}
+
+export const updateAdminOrderStatusRequestSchema = z
+  .object({
+    orderStatus: orderStatusSchema,
+    reason: z
+      .string()
+      .trim()
+      .min(1, 'Reason cannot be empty.')
+      .max(240, 'Reason must be at most 240 characters.')
+      .optional(),
+  })
+  .strict();
+
+export type UpdateAdminOrderStatusRequest = z.infer<typeof updateAdminOrderStatusRequestSchema>;
+
+export const createPaymentSimulationRequestSchema = z
+  .object({
+    orderId: objectIdSchema,
+    method: paymentMethodSchema,
+    scenario: paymentScenarioSchema.optional(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+export type CreatePaymentSimulationRequest = z.infer<typeof createPaymentSimulationRequestSchema>;
+
+export const resolvePaymentSimulationRequestSchema = z
+  .object({
+    outcome: paymentResolveOutcomeSchema,
+    reason: z
+      .string()
+      .trim()
+      .min(1, 'Reason cannot be empty.')
+      .max(240, 'Reason must be at most 240 characters.')
+      .optional(),
+  })
+  .strict();
+
+export type ResolvePaymentSimulationRequest = z.infer<typeof resolvePaymentSimulationRequestSchema>;
+
+export const paymentAttemptDtoSchema = z.object({
+  id: z.string().min(1),
+  attemptReference: z.string().min(1),
+  orderId: z.string().min(1),
+  userId: z.string().min(1),
+  amountPaise: z.number().int().positive(),
+  currency: z.literal('INR'),
+  method: paymentMethodSchema,
+  scenario: paymentScenarioSchema,
+  status: paymentStatusSchema,
+  provider: z.literal(SIMULATION_PROVIDER),
+  isSimulated: z.literal(true),
+  paymentNotice: z.literal(SIMULATION_NOTICE),
+  simulatorVersion: z.string().min(1),
+  resolvedAt: z.iso.datetime().optional(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export type PaymentAttemptDto = z.infer<typeof paymentAttemptDtoSchema>;
+
+export const paymentSimulationEventDtoSchema = z.object({
+  id: z.string().min(1),
+  eventKey: z.string().min(1),
+  attemptId: z.string().min(1),
+  orderId: z.string().min(1),
+  eventType: z.string().min(1),
+  previousStatus: paymentStatusSchema,
+  nextStatus: paymentStatusSchema,
+  result: z.string().min(1),
+  diagnosticMessage: z.string().min(1),
+  occurredAt: z.iso.datetime(),
+  isSimulated: z.literal(true),
+});
+
+export type PaymentSimulationEventDto = z.infer<typeof paymentSimulationEventDtoSchema>;
+
+export const paymentSimulationResultDtoSchema = z.object({
+  attempt: paymentAttemptDtoSchema,
+  order: orderDtoSchema,
+  events: z.array(paymentSimulationEventDtoSchema),
+  isSimulated: z.literal(true),
+  provider: z.literal(SIMULATION_PROVIDER),
+  paymentNotice: z.literal(SIMULATION_NOTICE),
+});
+
+export type PaymentSimulationResultDto = z.infer<typeof paymentSimulationResultDtoSchema>;
+
+export const orderPaymentHistoryDataSchema = z.object({
+  orderId: z.string().min(1),
+  orderNumber: z.string().min(1),
+  orderStatus: orderStatusSchema,
+  paymentStatus: paymentStatusSchema,
+  isPaymentSimulated: z.literal(true),
+  paymentNotice: z.literal(SIMULATION_NOTICE),
+  attempts: z.array(paymentAttemptDtoSchema),
+  events: z.array(paymentSimulationEventDtoSchema),
+});
+
+export type OrderPaymentHistoryData = z.infer<typeof orderPaymentHistoryDataSchema>;
+
+export const paymentSimulationResponseSchema = apiSuccessSchema(paymentSimulationResultDtoSchema);
+export const paymentAttemptResponseSchema = apiSuccessSchema(paymentAttemptDtoSchema);
+export const orderPaymentHistoryResponseSchema = apiSuccessSchema(orderPaymentHistoryDataSchema);

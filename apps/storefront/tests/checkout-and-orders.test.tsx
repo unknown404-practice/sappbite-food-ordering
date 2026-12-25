@@ -177,6 +177,25 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
           );
         }
 
+        if (url.endsWith(`/orders/${SAMPLE_ORDER.id}/payment-history`)) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                orderId: SAMPLE_ORDER.id,
+                orderNumber: SAMPLE_ORDER.orderNumber,
+                orderStatus: SAMPLE_ORDER.orderStatus,
+                paymentStatus: SAMPLE_ORDER.paymentStatus,
+                isPaymentSimulated: true,
+                paymentNotice: SIMULATION_NOTICE,
+                attempts: [],
+                events: [],
+              },
+              meta: { requestId: 'req_hist' },
+            }),
+          );
+        }
+
         if (url.endsWith(`/orders/${SAMPLE_ORDER.id}`)) {
           return Promise.resolve(
             jsonResponse(200, {
@@ -236,9 +255,18 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /place pending order/i }));
 
     expect(
-      await screen.findByRole('heading', { name: SAMPLE_ORDER.orderNumber }),
+      await screen.findByRole('heading', {
+        name: new RegExp(`Simulated Payment for ${SAMPLE_ORDER.orderNumber}`, 'i'),
+      }),
     ).toBeInTheDocument();
     expect(capturedIdempotencyKey).not.toBeNull();
+    expect(screen.getByText(SIMULATION_NOTICE)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: /view order details/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: SAMPLE_ORDER.orderNumber }),
+    ).toBeInTheDocument();
     expect(screen.getAllByText(/pending payment/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/simulation not started/i)).toBeInTheDocument();
     expect(

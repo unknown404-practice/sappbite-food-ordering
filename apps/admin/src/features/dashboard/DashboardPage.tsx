@@ -59,6 +59,9 @@ export function DashboardPage() {
           <Link className="btn-primary-link" to="/foods">
             Manage Food Catalog
           </Link>
+          <Link className="btn-secondary" to="/orders">
+            Manage Orders
+          </Link>
           <button type="button" className="btn-secondary" onClick={() => void logout()}>
             Sign out
           </button>

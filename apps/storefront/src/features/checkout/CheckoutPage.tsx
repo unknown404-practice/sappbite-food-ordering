@@ -160,7 +160,7 @@ export function CheckoutPage() {
 
       await refreshCart();
       showToast(`Order ${order.orderNumber} created.`, 'success');
-      void navigate(`/orders/${order.id}`);
+      void navigate(`/orders/${order.id}/payment`);
     } catch (err) {
       if (err instanceof ApiClientError) {
         const mapped = mapServerFieldErrors(err.fields);

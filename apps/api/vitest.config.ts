@@ -6,5 +6,6 @@ export default defineConfig({
     globals: false,
     globalSetup: ['./tests/global-setup.ts'],
     hookTimeout: 180_000,
+    maxWorkers: 2,
   },
 });

@@ -118,6 +118,18 @@ export function OrderDetailPage() {
         {getSimulationStatusMessage(order.paymentStatus)}
       </p>
 
+      {order.orderStatus === 'PENDING_PAYMENT' && order.paymentStatus !== 'SIMULATED_SUCCEEDED' ? (
+        <div className="order-payment-cta-row">
+          <Link className="btn btn-primary" to={`/orders/${order.id}/payment`}>
+            {order.paymentStatus === 'NOT_STARTED'
+              ? 'Continue to simulated payment'
+              : order.paymentStatus === 'SIMULATED_PROCESSING'
+                ? 'View simulated payment status'
+                : 'Retry simulated payment'}
+          </Link>
+        </div>
+      ) : null}
+
       <div className="order-detail-grid">
         <section className="order-section-card" aria-labelledby="order-items-heading">
           <h2 id="order-items-heading">Items ordered</h2>
