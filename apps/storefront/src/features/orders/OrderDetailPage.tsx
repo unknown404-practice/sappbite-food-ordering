@@ -20,7 +20,7 @@ export function OrderDetailPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const [order, setOrder] = useState<OrderDto | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ orderId: string; message: string } | null>(null);
 
   const [reloadSeq, setReloadSeq] = useState(0);
 
@@ -52,7 +52,10 @@ export function OrderDetailPage() {
         if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return;
         }
-        setError(err instanceof ApiClientError ? err.message : 'Unable to load order details.');
+        setError({
+          orderId,
+          message: err instanceof ApiClientError ? err.message : 'Unable to load order details.',
+        });
         setStatus('error');
       }
     })();
@@ -66,7 +69,9 @@ export function OrderDetailPage() {
     );
   }
 
-  if (status === 'loading' || (status === 'ready' && order?.id !== orderId)) {
+  const activeError = error?.orderId === orderId ? error.message : null;
+
+  if (status === 'loading' || (!activeError && order?.id !== orderId)) {
     return (
       <section className="page-stack" aria-label="Loading order details">
         <Skeleton width="16rem" height="2rem" />
@@ -76,11 +81,11 @@ export function OrderDetailPage() {
     );
   }
 
-  if (status === 'error' || !order) {
+  if (activeError || !order || order.id !== orderId) {
     return (
       <ErrorState
         title="Unable to load order"
-        message={error ?? 'Order not found.'}
+        message={activeError ?? 'Order not found.'}
         onRetry={retryLoad}
       />
     );

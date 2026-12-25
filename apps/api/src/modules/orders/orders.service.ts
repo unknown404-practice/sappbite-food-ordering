@@ -413,9 +413,25 @@ export async function updateAdminOrderStatus(
     );
   }
 
+  if (
+    existing.orderStatus === 'PENDING_PAYMENT' &&
+    input.orderStatus === 'CANCELLED' &&
+    existing.paymentStatus === 'SIMULATED_PENDING'
+  ) {
+    throw new AppError(
+      409,
+      'PAYMENT_SIMULATION_IN_PROGRESS',
+      'Cannot cancel an order while a payment simulation is actively in progress.',
+    );
+  }
+
   const now = new Date();
   const updated = await OrderModel.findOneAndUpdate(
-    { _id: existing._id, orderStatus: existing.orderStatus },
+    {
+      _id: existing._id,
+      orderStatus: existing.orderStatus,
+      paymentStatus: existing.paymentStatus,
+    },
     {
       $set: { orderStatus: input.orderStatus },
       $push: {

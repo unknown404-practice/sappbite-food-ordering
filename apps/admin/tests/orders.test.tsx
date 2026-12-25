@@ -265,4 +265,97 @@ describe('Admin Orders & Payment Visibility UI', () => {
 
     expect(await screen.findByText(/order status updated to PREPARING/i)).toBeInTheDocument();
   });
+
+  it('prevents duplicate status transition requests on rapid double-click', async () => {
+    let statusPatchCalls = 0;
+    const confirmedOrder: OrderDto = {
+      ...PROCESSING_ORDER,
+      orderStatus: 'CONFIRMED',
+      paymentStatus: 'SIMULATED_SUCCEEDED',
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const method = init?.method ?? 'GET';
+
+        if (url.includes('/auth/refresh')) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: { user: ADMIN_USER, accessToken: 'admin-jwt', expiresInSeconds: 900 },
+              meta: { requestId: 'req_ref' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${confirmedOrder.id}/payment-history`)) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                orderId: confirmedOrder.id,
+                orderNumber: confirmedOrder.orderNumber,
+                orderStatus: confirmedOrder.orderStatus,
+                paymentStatus: confirmedOrder.paymentStatus,
+                isPaymentSimulated: true,
+                paymentNotice: SIMULATION_NOTICE,
+                attempts: [],
+                events: [],
+              },
+              meta: { requestId: 'req_hist' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${confirmedOrder.id}`) && method === 'GET') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: confirmedOrder,
+              meta: { requestId: 'req_det' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${confirmedOrder.id}/status`) && method === 'PATCH') {
+          statusPatchCalls += 1;
+          return new Promise<Response>((resolve) => {
+            setTimeout(() => {
+              resolve(
+                jsonResponse(200, {
+                  success: true,
+                  data: { ...confirmedOrder, orderStatus: 'PREPARING' },
+                  meta: { requestId: 'req_stat' },
+                }),
+              );
+            }, 30);
+          });
+        }
+
+        return Promise.resolve(
+          jsonResponse(404, {
+            success: false,
+            error: { code: 'NOT_FOUND', message: 'Not found' },
+            meta: { requestId: 'req_404' },
+          }),
+        );
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/orders/${confirmedOrder.id}`]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const preparingBtn = await screen.findByRole('button', { name: /move to preparing/i });
+    fireEvent.click(preparingBtn);
+    fireEvent.click(preparingBtn);
+
+    expect(await screen.findByText(/order status updated to PREPARING/i)).toBeInTheDocument();
+    expect(statusPatchCalls).toBe(1);
+  });
 });

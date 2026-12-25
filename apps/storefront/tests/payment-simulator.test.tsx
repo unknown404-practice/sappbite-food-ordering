@@ -424,4 +424,73 @@ describe('Storefront Simulated Payment UI', () => {
       screen.queryByRole('heading', { name: /simulated payment is processing/i }),
     ).not.toBeInTheDocument();
   });
+
+  it('calls /auth/logout when an admin attempts to sign in on the storefront', async () => {
+    let logoutCalled = false;
+    const fetchMock = vi.fn().mockImplementation((input: string | URL | Request) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.includes('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'Missing' },
+            meta: { requestId: 'req_ref' },
+          }),
+        );
+      }
+
+      if (url.includes('/auth/login')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              user: { ...CUSTOMER_USER, role: 'admin' },
+              accessToken: 'admin-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_login' },
+          }),
+        );
+      }
+
+      if (url.includes('/auth/logout')) {
+        logoutCalled = true;
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { loggedOut: true },
+            meta: { requestId: 'req_logout' },
+          }),
+        );
+      }
+
+      return Promise.resolve(
+        jsonResponse(404, {
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Not found' },
+          meta: { requestId: 'req_404' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const emailInput = await screen.findByLabelText(/email/i);
+    const passwordInput = screen.getByLabelText(/password/i);
+    fireEvent.change(emailInput, { target: { value: 'admin@sappbite.test' } });
+    fireEvent.change(passwordInput, { target: { value: 'AdminPass123' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(
+      await screen.findByText(/admin accounts cannot sign in to the storefront/i),
+    ).toBeInTheDocument();
+    expect(logoutCalled).toBe(true);
+  });
 });

@@ -34,13 +34,13 @@ export function SimulatedPaymentPage() {
   const [order, setOrder] = useState<OrderDto | null>(null);
   const [history, setHistory] = useState<OrderPaymentHistoryData | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ orderId: string; message: string } | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
 
   const [method, setMethod] = useState<PaymentMethod>('SIMULATED_CARD');
   const [scenario, setScenario] = useState<PaymentScenario>('APPROVE');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<{ orderId: string; message: string } | null>(null);
 
   const submittingRef = useRef(false);
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
@@ -52,6 +52,7 @@ export function SimulatedPaymentPage() {
   }, []);
 
   useEffect(() => {
+    idempotencyKeyRef.current = crypto.randomUUID();
     if (!orderId) {
       return;
     }
@@ -83,9 +84,11 @@ export function SimulatedPaymentPage() {
         if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return;
         }
-        setError(
-          err instanceof ApiClientError ? err.message : 'Unable to load payment simulation.',
-        );
+        setError({
+          orderId,
+          message:
+            err instanceof ApiClientError ? err.message : 'Unable to load payment simulation.',
+        });
         setStatus('error');
       }
     })();
@@ -103,7 +106,10 @@ export function SimulatedPaymentPage() {
     );
   }
 
-  if (status !== 'error' && (status === 'loading' || !order || order.id !== orderId)) {
+  const activeError = error?.orderId === orderId ? error.message : null;
+  const activeSubmitError = submitError?.orderId === orderId ? submitError.message : null;
+
+  if (status === 'loading' || (!activeError && (!order || order.id !== orderId))) {
     return (
       <section className="page-stack" aria-label="Loading simulated payment">
         <Skeleton width="16rem" height="2rem" />
@@ -112,11 +118,11 @@ export function SimulatedPaymentPage() {
     );
   }
 
-  if (status === 'error' || !order) {
+  if (activeError || !order || order.id !== orderId) {
     return (
       <ErrorState
         title="Unable to load payment simulator"
-        message={error ?? 'Order not found.'}
+        message={activeError ?? 'Order not found.'}
         onRetry={reloadFromServer}
       />
     );
@@ -195,11 +201,13 @@ export function SimulatedPaymentPage() {
         );
       }
     } catch (err) {
-      setSubmitError(
-        err instanceof ApiClientError
-          ? err.message
-          : 'Unable to run payment simulation right now. Please try again.',
-      );
+      setSubmitError({
+        orderId: order.id,
+        message:
+          err instanceof ApiClientError
+            ? err.message
+            : 'Unable to run payment simulation right now. Please try again.',
+      });
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
@@ -368,9 +376,9 @@ export function SimulatedPaymentPage() {
                   </div>
                 </fieldset>
 
-                {submitError ? (
+                {activeSubmitError ? (
                   <p className="field-error" role="alert">
-                    {submitError}
+                    {activeSubmitError}
                   </p>
                 ) : null}
 

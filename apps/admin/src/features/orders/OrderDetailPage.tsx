@@ -8,7 +8,7 @@ import {
   type OrderStatus,
   type PaymentResolveOutcome,
 } from '@sappbite/contracts';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   fetchAdminOrderDetail,
@@ -22,13 +22,16 @@ export function OrderDetailPage() {
   const [order, setOrder] = useState<OrderDto | null>(null);
   const [history, setHistory] = useState<OrderPaymentHistoryData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [error, setError] = useState<{ orderId: string; message: string } | null>(null);
+  const [actionError, setActionError] = useState<{ orderId: string; message: string } | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<{ orderId: string; message: string } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [resolveOutcome, setResolveOutcome] = useState<PaymentResolveOutcome>('APPROVE');
   const [resolveReason, setResolveReason] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
+  const actionInFlightRef = useRef(false);
 
   const triggerReload = useCallback(() => {
     setLoading(true);
@@ -58,7 +61,10 @@ export function OrderDetailPage() {
         if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return;
         }
-        setError(err instanceof Error ? err.message : 'Unable to load order details.');
+        setError({
+          orderId,
+          message: err instanceof Error ? err.message : 'Unable to load order details.',
+        });
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -77,7 +83,11 @@ export function OrderDetailPage() {
     );
   }
 
-  if (loading && (!order || order.id !== orderId)) {
+  const activeError = error?.orderId === orderId ? error.message : null;
+  const activeActionError = actionError?.orderId === orderId ? actionError.message : null;
+  const activeActionSuccess = actionSuccess?.orderId === orderId ? actionSuccess.message : null;
+
+  if (loading || (!activeError && (!order || order.id !== orderId))) {
     return (
       <section className="admin-page" aria-busy="true">
         <p>Loading order details...</p>
@@ -85,10 +95,10 @@ export function OrderDetailPage() {
     );
   }
 
-  if (error || !order) {
+  if (activeError || !order || order.id !== orderId) {
     return (
       <div className="admin-error-panel" role="alert">
-        <p>{error ?? 'Order not found.'}</p>
+        <p>{activeError ?? 'Order not found.'}</p>
         <button type="button" className="btn-secondary" onClick={triggerReload}>
           Retry
         </button>
@@ -104,27 +114,36 @@ export function OrderDetailPage() {
     history?.attempts.find((attempt) => attempt.status === 'SIMULATED_PROCESSING') ?? null;
 
   async function handleStatusTransition(nextStatus: OrderStatus) {
-    if (!order) {
+    if (!order || actionInFlightRef.current) {
       return;
     }
+    actionInFlightRef.current = true;
     setBusy(true);
     setActionError(null);
     setActionSuccess(null);
     try {
       const updated = await updateAdminOrderStatus(order.id, nextStatus);
       setOrder(updated);
-      setActionSuccess(`Order status updated to ${updated.orderStatus}.`);
+      setActionSuccess({
+        orderId: order.id,
+        message: `Order status updated to ${updated.orderStatus}.`,
+      });
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Unable to update order status.');
+      setActionError({
+        orderId: order.id,
+        message: err instanceof Error ? err.message : 'Unable to update order status.',
+      });
     } finally {
+      actionInFlightRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleResolveProcessing() {
-    if (!processingAttempt || !order) {
+    if (!processingAttempt || !order || actionInFlightRef.current) {
       return;
     }
+    actionInFlightRef.current = true;
     setBusy(true);
     setActionError(null);
     setActionSuccess(null);
@@ -138,14 +157,17 @@ export function OrderDetailPage() {
       const refreshedHistory = await fetchAdminOrderPaymentHistory(order.id);
       setHistory(refreshedHistory);
       setResolveReason('');
-      setActionSuccess(
-        `Resolved processing simulation (${result.attempt.attemptReference}) as ${result.attempt.status}.`,
-      );
+      setActionSuccess({
+        orderId: order.id,
+        message: `Resolved processing simulation (${result.attempt.attemptReference}) as ${result.attempt.status}.`,
+      });
     } catch (err: unknown) {
-      setActionError(
-        err instanceof Error ? err.message : 'Unable to resolve processing simulation.',
-      );
+      setActionError({
+        orderId: order.id,
+        message: err instanceof Error ? err.message : 'Unable to resolve processing simulation.',
+      });
     } finally {
+      actionInFlightRef.current = false;
       setBusy(false);
     }
   }
@@ -167,15 +189,15 @@ export function OrderDetailPage() {
         </div>
       </div>
 
-      {actionError ? (
+      {activeActionError ? (
         <div className="admin-error-panel" role="alert">
-          <p>{actionError}</p>
+          <p>{activeActionError}</p>
         </div>
       ) : null}
 
-      {actionSuccess ? (
+      {activeActionSuccess ? (
         <div className="admin-success-panel" role="status">
-          <p>{actionSuccess}</p>
+          <p>{activeActionSuccess}</p>
         </div>
       ) : null}
 
@@ -259,6 +281,7 @@ export function OrderDetailPage() {
                 <input
                   id="resolve-reason"
                   type="text"
+                  maxLength={240}
                   value={resolveReason}
                   placeholder="Optional audit note"
                   onChange={(e) => setResolveReason(e.target.value)}
