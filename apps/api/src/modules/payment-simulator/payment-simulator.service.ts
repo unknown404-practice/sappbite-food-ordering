@@ -81,7 +81,7 @@ async function waitForConcurrentIdempotentAttempt(
   method: ExecuteSimulationInput['method'],
   effectiveScenario: NonNullable<ExecuteSimulationInput['scenario']>,
 ): Promise<ExecuteSimulationServiceResult | null> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
+  for (let attempt = 0; attempt < 25; attempt += 1) {
     const concurrentAttempt = await findAttemptByIdempotency(
       userObjectId,
       orderObjectId,
@@ -103,6 +103,11 @@ async function waitForConcurrentIdempotentAttempt(
             created: false,
           };
         }
+      }
+    } else {
+      const latestOrder = await findOrderById(orderObjectId);
+      if (!latestOrder || latestOrder.paymentStatus !== 'SIMULATED_PENDING') {
+        return null;
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -195,6 +200,16 @@ export async function executePaymentSimulation(
     throw new AppError(403, 'FORBIDDEN', 'You do not have access to this order.');
   }
   if (order.orderStatus !== 'PENDING_PAYMENT' || order.paymentStatus === 'SIMULATED_SUCCEEDED') {
+    const concurrentResult = await waitForConcurrentIdempotentAttempt(
+      userObjectId,
+      orderObjectId,
+      input.idempotencyKey,
+      input.method,
+      effectiveScenario,
+    );
+    if (concurrentResult) {
+      return concurrentResult;
+    }
     throw new AppError(
       409,
       'ORDER_NOT_ELIGIBLE_FOR_PAYMENT',
@@ -205,6 +220,16 @@ export async function executePaymentSimulation(
     order.paymentStatus === 'SIMULATED_PROCESSING' ||
     order.paymentStatus === 'SIMULATED_PENDING'
   ) {
+    const concurrentResult = await waitForConcurrentIdempotentAttempt(
+      userObjectId,
+      orderObjectId,
+      input.idempotencyKey,
+      input.method,
+      effectiveScenario,
+    );
+    if (concurrentResult) {
+      return concurrentResult;
+    }
     throw new AppError(
       409,
       'PAYMENT_SIMULATION_IN_PROGRESS',
@@ -281,8 +306,38 @@ export async function executePaymentSimulation(
               'This idempotencyKey was already used with different simulation parameters.',
             );
           }
+          if (duplicateAttempt.status === 'SIMULATED_PENDING') {
+            const concurrentResult = await waitForConcurrentIdempotentAttempt(
+              userObjectId,
+              orderObjectId,
+              input.idempotencyKey,
+              input.method,
+              effectiveScenario,
+            );
+            if (concurrentResult) {
+              return concurrentResult;
+            }
+            throw new AppError(
+              409,
+              'PAYMENT_SIMULATION_IN_PROGRESS',
+              'A simulated payment attempt is already pending or processing for this order.',
+            );
+          }
+          const duplicateResult = await buildIdempotentResult(duplicateAttempt);
+          if (duplicateResult.events.length === 0) {
+            const concurrentResult = await waitForConcurrentIdempotentAttempt(
+              userObjectId,
+              orderObjectId,
+              input.idempotencyKey,
+              input.method,
+              effectiveScenario,
+            );
+            if (concurrentResult) {
+              return concurrentResult;
+            }
+          }
           return {
-            result: await buildIdempotentResult(duplicateAttempt),
+            result: duplicateResult,
             created: false,
           };
         }

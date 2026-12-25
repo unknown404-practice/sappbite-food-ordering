@@ -358,4 +358,151 @@ describe('Admin Orders & Payment Visibility UI', () => {
     expect(await screen.findByText(/order status updated to PREPARING/i)).toBeInTheDocument();
     expect(statusPatchCalls).toBe(1);
   });
+
+  it('applies optimistic history fallback when DECLINE resolution succeeds but payment-history refresh fails', async () => {
+    let historyCalls = 0;
+    const processingOrder: OrderDto = { ...PROCESSING_ORDER };
+    const processingAttempt = {
+      id: '65f0c1a9c4b0e12345678a99',
+      attemptReference: 'SIM-20261225-PROC01',
+      orderId: processingOrder.id,
+      userId: processingOrder.userId,
+      amountPaise: processingOrder.pricing.totalPaise,
+      currency: 'INR' as const,
+      method: 'SIMULATED_CARD' as const,
+      scenario: 'PROCESSING' as const,
+      status: 'SIMULATED_PROCESSING' as const,
+      provider: SIMULATION_PROVIDER,
+      isSimulated: true as const,
+      paymentNotice: SIMULATION_NOTICE,
+      simulatorVersion: '1.0.0',
+      createdAt: '2026-12-25T10:01:00.000Z',
+      updatedAt: '2026-12-25T10:01:00.000Z',
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const method = init?.method ?? 'GET';
+
+        if (url.includes('/auth/refresh')) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: { user: ADMIN_USER, accessToken: 'admin-jwt', expiresInSeconds: 900 },
+              meta: { requestId: 'req_ref' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${processingOrder.id}/payment-history`)) {
+          historyCalls += 1;
+          if (historyCalls === 1) {
+            return Promise.resolve(
+              jsonResponse(200, {
+                success: true,
+                data: {
+                  orderId: processingOrder.id,
+                  orderNumber: processingOrder.orderNumber,
+                  orderStatus: processingOrder.orderStatus,
+                  paymentStatus: processingOrder.paymentStatus,
+                  isPaymentSimulated: true,
+                  paymentNotice: SIMULATION_NOTICE,
+                  attempts: [processingAttempt],
+                  events: [],
+                },
+                meta: { requestId: 'req_hist_1' },
+              }),
+            );
+          }
+          return Promise.reject(new Error('Transient network failure'));
+        }
+
+        if (url.endsWith(`/admin/orders/${processingOrder.id}`) && method === 'GET') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: processingOrder,
+              meta: { requestId: 'req_det' },
+            }),
+          );
+        }
+
+        if (
+          url.endsWith(`/admin/payment-simulations/${processingAttempt.id}/resolve`) &&
+          method === 'POST'
+        ) {
+          const declinedOrder: OrderDto = {
+            ...processingOrder,
+            paymentStatus: 'SIMULATED_FAILED',
+          };
+          const declinedAttempt = {
+            ...processingAttempt,
+            status: 'SIMULATED_FAILED' as const,
+            resolvedAt: '2026-12-25T10:02:00.000Z',
+            updatedAt: '2026-12-25T10:02:00.000Z',
+          };
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                attempt: declinedAttempt,
+                order: declinedOrder,
+                events: [
+                  {
+                    id: '65f0c1a9c4b0e12345678b01',
+                    eventKey: 'evt_proc_decline',
+                    attemptId: declinedAttempt.id,
+                    orderId: processingOrder.id,
+                    eventType: 'ADMIN_RESOLVED_SIMULATION_FAILED',
+                    previousStatus: 'SIMULATED_PROCESSING',
+                    nextStatus: 'SIMULATED_FAILED',
+                    result: 'DECLINED',
+                    diagnosticMessage: 'Admin declined processing simulation.',
+                    occurredAt: '2026-12-25T10:02:00.000Z',
+                    isSimulated: true,
+                  },
+                ],
+                isSimulated: true,
+                provider: SIMULATION_PROVIDER,
+                paymentNotice: SIMULATION_NOTICE,
+              },
+              meta: { requestId: 'req_resolve' },
+            }),
+          );
+        }
+
+        return Promise.resolve(
+          jsonResponse(404, {
+            success: false,
+            error: { code: 'NOT_FOUND', message: 'Not found' },
+            meta: { requestId: 'req_404' },
+          }),
+        );
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/orders/${processingOrder.id}`]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const outcomeSelect = await screen.findByLabelText(/outcome/i);
+    fireEvent.change(outcomeSelect, { target: { value: 'DECLINE' } });
+    fireEvent.click(screen.getByRole('button', { name: /resolve simulated processing/i }));
+
+    expect(
+      await screen.findByText(
+        /resolved processing simulation \(SIM-20261225-PROC01\) as SIMULATED_FAILED/i,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /resolve simulated processing/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByText('SIMULATED_FAILED').length).toBeGreaterThanOrEqual(2);
+  });
 });

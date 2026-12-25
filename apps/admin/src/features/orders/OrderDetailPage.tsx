@@ -154,8 +154,23 @@ export function OrderDetailPage() {
         resolveReason,
       );
       setOrder(result.order);
-      const refreshedHistory = await fetchAdminOrderPaymentHistory(order.id);
-      setHistory(refreshedHistory);
+      try {
+        const refreshedHistory = await fetchAdminOrderPaymentHistory(order.id);
+        setHistory(refreshedHistory);
+      } catch {
+        setHistory((prev) => ({
+          orderId: result.order.id,
+          orderNumber: result.order.orderNumber,
+          orderStatus: result.order.orderStatus,
+          paymentStatus: result.order.paymentStatus,
+          isPaymentSimulated: true,
+          paymentNotice: result.paymentNotice,
+          attempts: prev
+            ? prev.attempts.map((a) => (a.id === result.attempt.id ? result.attempt : a))
+            : [result.attempt],
+          events: [...result.events, ...(prev?.events ?? [])],
+        }));
+      }
       setResolveReason('');
       setActionSuccess({
         orderId: order.id,
