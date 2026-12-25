@@ -143,6 +143,16 @@ export async function createOrderFromCart(
 
   const cart = await CartModel.findOne({ userId: userObjectId }).lean().exec();
   if (!cart || cart.items.length === 0) {
+    if (idempotencyKey !== undefined) {
+      const concurrentResult = await waitForConcurrentIdempotentOrder(
+        userObjectId,
+        idempotencyKey,
+        requestHash,
+      );
+      if (concurrentResult) {
+        return concurrentResult;
+      }
+    }
     throw new AppError(400, 'CART_EMPTY', 'Your cart is empty. Add items before placing an order.');
   }
 

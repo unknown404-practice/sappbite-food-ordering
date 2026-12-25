@@ -81,7 +81,7 @@ async function waitForConcurrentIdempotentAttempt(
   method: ExecuteSimulationInput['method'],
   effectiveScenario: NonNullable<ExecuteSimulationInput['scenario']>,
 ): Promise<ExecuteSimulationServiceResult | null> {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
     const concurrentAttempt = await findAttemptByIdempotency(
       userObjectId,
       orderObjectId,
@@ -96,10 +96,13 @@ async function waitForConcurrentIdempotentAttempt(
         );
       }
       if (concurrentAttempt.status !== 'SIMULATED_PENDING') {
-        return {
-          result: await buildIdempotentResult(concurrentAttempt),
-          created: false,
-        };
+        const result = await buildIdempotentResult(concurrentAttempt);
+        if (result.events.length > 0) {
+          return {
+            result,
+            created: false,
+          };
+        }
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -148,8 +151,38 @@ export async function executePaymentSimulation(
         'This idempotencyKey was already used with different simulation parameters.',
       );
     }
+    if (existingAttempt.status === 'SIMULATED_PENDING') {
+      const concurrentResult = await waitForConcurrentIdempotentAttempt(
+        userObjectId,
+        orderObjectId,
+        input.idempotencyKey,
+        input.method,
+        effectiveScenario,
+      );
+      if (concurrentResult) {
+        return concurrentResult;
+      }
+      throw new AppError(
+        409,
+        'PAYMENT_SIMULATION_IN_PROGRESS',
+        'A simulated payment attempt is already pending or processing for this order.',
+      );
+    }
+    const result = await buildIdempotentResult(existingAttempt);
+    if (result.events.length === 0) {
+      const concurrentResult = await waitForConcurrentIdempotentAttempt(
+        userObjectId,
+        orderObjectId,
+        input.idempotencyKey,
+        input.method,
+        effectiveScenario,
+      );
+      if (concurrentResult) {
+        return concurrentResult;
+      }
+    }
     return {
-      result: await buildIdempotentResult(existingAttempt),
+      result,
       created: false,
     };
   }
@@ -280,6 +313,7 @@ export async function executePaymentSimulation(
   });
 
   if (!transitionedAttempt) {
+    await deleteAttemptById(pendingAttempt._id);
     await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
     throw new AppError(
       409,

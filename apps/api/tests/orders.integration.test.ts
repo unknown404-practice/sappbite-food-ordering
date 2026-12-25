@@ -482,4 +482,59 @@ describe('Order creation, pricing, snapshots, idempotency, and order history (/a
       .set('Authorization', `Bearer ${customerAToken}`);
     expect((cartAfterRetry.body as { data: { items: unknown[] } }).data.items).toHaveLength(0);
   });
+
+  it('waits for in-flight order creation when a concurrent Idempotency-Key retry arrives after cart clear', async () => {
+    const food = await FoodModel.findOne({ isActive: true, isAvailable: true }).exec();
+    expect(food).not.toBeNull();
+
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({ foodId: food!._id.toString(), quantity: 1 });
+
+    const saveSpy = vi
+      .spyOn(
+        OrderModel.prototype as unknown as {
+          save: (
+            this: { save: (options?: unknown) => Promise<unknown> },
+            options?: unknown,
+          ) => Promise<unknown>;
+        },
+        'save',
+      )
+      .mockImplementationOnce(async function (
+        this: { save: (options?: unknown) => Promise<unknown> },
+        options,
+      ) {
+        saveSpy.mockRestore();
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        return this.save(options);
+      });
+
+    const key = 'delayed-save-idem-key-456';
+    try {
+      const req1Promise = request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .set('Idempotency-Key', key)
+        .send({ deliveryAddress: VALID_DELIVERY_ADDRESS });
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      const req2Promise = request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .set('Idempotency-Key', key)
+        .send({ deliveryAddress: VALID_DELIVERY_ADDRESS });
+
+      const [res1, res2] = await Promise.all([req1Promise, req2Promise]);
+      expect([res1.status, res2.status].sort((a, b) => a - b)).toEqual([200, 201]);
+      expect((res1.body as { data: OrderDto }).data.id).toBe(
+        (res2.body as { data: OrderDto }).data.id,
+      );
+      expect(await OrderModel.countDocuments({})).toBe(1);
+    } finally {
+      saveSpy.mockRestore();
+    }
+  });
 });
