@@ -2,7 +2,6 @@ import { loginRequestSchema } from '@sappbite/contracts';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../lib/api-client';
-import { API_BASE_URL } from '../../lib/env';
 import { useAdminAuth } from './auth-context';
 
 interface LocationState {
@@ -159,10 +158,6 @@ export function LoginPage() {
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
-
-      <div className="notice-box" role="status">
-        API target: <code>{API_BASE_URL}</code>
-      </div>
     </section>
   );
 }
