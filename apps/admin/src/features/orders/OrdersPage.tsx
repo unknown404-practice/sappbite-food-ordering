@@ -69,7 +69,7 @@ export function OrdersPage() {
     <section className="admin-page" aria-labelledby="admin-orders-heading">
       <div className="admin-page-header">
         <div>
-          <p className="eyebrow">Fulfillment & Synthetic Payment Queue</p>
+          <p className="eyebrow">Fulfillment & Payment Queue</p>
           <h1 id="admin-orders-heading">Orders</h1>
         </div>
       </div>
@@ -109,7 +109,7 @@ export function OrdersPage() {
         </div>
 
         <div className="filter-field">
-          <label htmlFor="payment-status-filter">Payment (Simulated)</label>
+          <label htmlFor="payment-status-filter">Payment Status</label>
           <select
             id="payment-status-filter"
             value={paymentStatus}
@@ -129,7 +129,7 @@ export function OrdersPage() {
       </div>
 
       {loading ? (
-        <div className="card" aria-busy="true">
+        <div className="admin-loading-panel" aria-busy="true">
           <p>Loading orders...</p>
         </div>
       ) : error ? (
@@ -140,7 +140,7 @@ export function OrdersPage() {
           </button>
         </div>
       ) : items.length === 0 ? (
-        <div className="card">
+        <div className="admin-empty-panel">
           <p>No orders match the current filters.</p>
         </div>
       ) : (
@@ -154,7 +154,7 @@ export function OrdersPage() {
                   <th>Items</th>
                   <th>Total</th>
                   <th>Fulfillment</th>
-                  <th>Payment (Simulated)</th>
+                  <th>Payment</th>
                   <th>Created</th>
                   <th>Action</th>
                 </tr>

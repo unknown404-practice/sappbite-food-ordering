@@ -124,9 +124,7 @@ function AdminShell() {
         </Routes>
       </main>
 
-      <footer className="admin-footer">
-        SappBite Admin Console — internal synthetic payments only, no real money moves.
-      </footer>
+      <footer className="admin-footer">SappBite Admin Console</footer>
     </div>
   );
 }
