@@ -98,7 +98,7 @@ async function waitForConcurrentIdempotentOrder(
   idempotencyKey: string,
   requestHash: string,
 ): Promise<CreateOrderResult | null> {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+  for (let attempt = 0; attempt < 25; attempt += 1) {
     const found = await findIdempotentOrderResult(userObjectId, idempotencyKey, requestHash);
     if (found) {
       return found;

@@ -669,4 +669,55 @@ describe('Payment Simulator & Admin Fulfillment (/api/v1/payments/simulations, /
       eventSpy.mockRestore();
     }
   });
+
+  it('waits when duplicate idempotencyKey arrives while order is SIMULATED_PENDING before attempt is persisted', async () => {
+    const order = await createPendingOrderForCustomer(customerAToken);
+
+    const originalCreate = PaymentAttemptModel.create.bind(PaymentAttemptModel);
+    const createSpy = vi.spyOn(PaymentAttemptModel, 'create').mockImplementationOnce((async (
+      doc: unknown,
+    ) => {
+      createSpy.mockRestore();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return originalCreate(doc as never);
+    }) as typeof PaymentAttemptModel.create);
+
+    try {
+      const req1Promise = request(app)
+        .post('/api/v1/payments/simulations')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({
+          orderId: order.id,
+          method: 'SIMULATED_UPI',
+          scenario: 'APPROVE',
+          idempotencyKey: 'sim_pre_attempt_wait_1',
+        });
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      const req2Promise = request(app)
+        .post('/api/v1/payments/simulations')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({
+          orderId: order.id,
+          method: 'SIMULATED_UPI',
+          scenario: 'APPROVE',
+          idempotencyKey: 'sim_pre_attempt_wait_1',
+        });
+
+      const [r1, r2] = await Promise.all([req1Promise, req2Promise]);
+      expect([r1.status, r2.status].sort((a, b) => a - b)).toEqual([200, 201]);
+      const p1 = paymentSimulationResponseSchema.parse(r1.body);
+      const p2 = paymentSimulationResponseSchema.parse(r2.body);
+      expect(p1.data.attempt.id).toBe(p2.data.attempt.id);
+      expect(p1.data.attempt.status).toBe('SIMULATED_SUCCEEDED');
+      expect(p2.data.attempt.status).toBe('SIMULATED_SUCCEEDED');
+      expect(p1.data.order.orderStatus).toBe('CONFIRMED');
+      expect(p2.data.order.orderStatus).toBe('CONFIRMED');
+      expect(p1.data.events).toHaveLength(1);
+      expect(p2.data.events).toHaveLength(1);
+    } finally {
+      createSpy.mockRestore();
+    }
+  });
 });
