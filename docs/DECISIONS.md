@@ -117,3 +117,15 @@
   2. Support optional `Idempotency-Key` headers backed by a partial unique index `(userId, idempotencyKey)` and a SHA-256 hash of the normalized delivery address on `OrderModel`. Idempotency is checked before cart-emptiness validation so retries after cart clearing replay the existing order (`200`), while key reuse with a different delivery payload returns `409 IDEMPOTENCY_KEY_CONFLICT`.
   3. Persist immutable item, delivery address, and pricing snapshots (`isPaymentSimulated: true`, `paymentStatus: 'NOT_STARTED'`, `orderStatus: 'PENDING_PAYMENT'`) first, and clear the customer's cart only after `order.save()` succeeds. Orders are never deleted when a simulated payment attempt is cancelled or fails.
 - **Consequences:** Client-supplied prices or statuses are rejected at the trust boundary, network retries cannot create duplicate orders, and order history remains historically accurate across future catalog edits.
+
+## ADR-015: Internal Payment Simulator State Machine and Fulfillment Gate
+
+- **Date:** 2026-12-25
+- **Status:** Accepted
+- **Context:** Day 7 requires a complete, auditable checkout-to-fulfillment workflow using only internal synthetic payments without any external gateway, SDK, webhook, or real payment credentials.
+- **Decision:**
+  1. Implement `apps/api/src/modules/payment-simulator/` with deterministic scenario transitions (`APPROVE`, `DECLINE`, `CANCEL`, `PROCESSING`, `TIMEOUT`), atomic compare-and-set order claiming, and idempotent `PaymentSimulationEvent` persistence keyed by unique `eventKey`.
+  2. Enforce `PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION`: when `false`, reject client-supplied `scenario` values (`403 SCENARIO_SELECTION_DISABLED`) and apply `PAYMENT_SIMULATOR_DEFAULT_SCENARIO`.
+  3. Restrict order confirmation (`PENDING_PAYMENT -> CONFIRMED`) exclusively to the simulator service upon `SIMULATED_SUCCEEDED`. Admin fulfillment transitions (`PATCH /api/v1/admin/orders/:orderId/status`) share `getAllowedAdminOrderTransitions` from `@sappbite/contracts` and block fulfillment while `paymentStatus !== 'SIMULATED_SUCCEEDED'`.
+  4. Provide an explicit admin-only resolver (`POST /api/v1/admin/payment-simulations/:attemptId/resolve`) solely for attempts in `SIMULATED_PROCESSING`, and place the simulation-only disclosure cleanly inside the dedicated `SimulatedPaymentPage` (`/orders/:orderId/payment`) and admin payment visibility panels.
+- **Consequences:** All payment states are server-authoritative, idempotent, and reload-safe across standalone MongoDB and replica sets, with zero external payment calls or credential collection.

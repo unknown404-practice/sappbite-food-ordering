@@ -8,6 +8,7 @@ import { RequireAuth } from '../features/auth/RequireAuth';
 import { CartProvider } from '../features/cart/CartContext';
 import { CartPage } from '../features/cart/CartPage';
 import { CheckoutPage } from '../features/checkout/CheckoutPage';
+import { SimulatedPaymentPage } from '../features/checkout/SimulatedPaymentPage';
 import { HomePage } from '../features/menu/HomePage';
 import { MenuPage } from '../features/menu/MenuPage';
 import { OrderDetailPage } from '../features/orders/OrderDetailPage';
@@ -66,6 +67,14 @@ function StorefrontShell() {
             element={
               <RequireAuth>
                 <OrderDetailPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/orders/:orderId/payment"
+            element={
+              <RequireAuth>
+                <SimulatedPaymentPage />
               </RequireAuth>
             }
           />

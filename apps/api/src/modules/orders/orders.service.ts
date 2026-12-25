@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type {
-  AdminOrderListQuery,
-  CreateOrderRequest,
-  DeliveryAddress,
-  OrderDto,
-  OrderListData,
-  OrderListQuery,
+import {
+  getAllowedAdminOrderTransitions,
+  type AdminOrderListQuery,
+  type CreateOrderRequest,
+  type DeliveryAddress,
+  type OrderDto,
+  type OrderListData,
+  type OrderListQuery,
+  type UpdateAdminOrderStatusRequest,
 } from '@sappbite/contracts';
 import { Types } from 'mongoose';
 import { escapeRegex } from '../../lib/validation.js';
@@ -384,4 +386,63 @@ export async function getAdminOrderById(orderId: string): Promise<OrderDto> {
   }
 
   return toOrderDto(order);
+}
+
+export async function updateAdminOrderStatus(
+  adminId: string,
+  orderId: string,
+  input: UpdateAdminOrderStatusRequest,
+): Promise<OrderDto> {
+  if (!Types.ObjectId.isValid(orderId)) {
+    throw new AppError(400, 'INVALID_ORDER_ID', 'The provided order ID is not valid.');
+  }
+
+  const existing = await OrderModel.findById(orderId).lean().exec();
+  if (!existing) {
+    throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+  }
+
+  const allowed = getAllowedAdminOrderTransitions(existing.orderStatus, existing.paymentStatus);
+  if (!allowed.includes(input.orderStatus)) {
+    throw new AppError(
+      409,
+      'INVALID_ORDER_STATUS_TRANSITION',
+      existing.orderStatus === 'PENDING_PAYMENT' && input.orderStatus !== 'CANCELLED'
+        ? 'Fulfillment cannot start while payment is pending. Only the internal payment simulator may confirm an order.'
+        : `Cannot transition order from ${existing.orderStatus} to ${input.orderStatus}.`,
+    );
+  }
+
+  const now = new Date();
+  const updated = await OrderModel.findOneAndUpdate(
+    { _id: existing._id, orderStatus: existing.orderStatus },
+    {
+      $set: { orderStatus: input.orderStatus },
+      $push: {
+        statusHistory: {
+          fromStatus: existing.orderStatus,
+          toStatus: input.orderStatus,
+          actorRole: 'admin',
+          actorId: new Types.ObjectId(adminId),
+          reason:
+            input.reason ??
+            `Admin updated order status from ${existing.orderStatus} to ${input.orderStatus}`,
+          changedAt: now,
+        },
+      },
+    },
+    { returnDocument: 'after' },
+  )
+    .lean()
+    .exec();
+
+  if (!updated) {
+    throw new AppError(
+      409,
+      'ORDER_STATUS_CONFLICT',
+      'Order status changed concurrently. Refresh and try again.',
+    );
+  }
+
+  return toOrderDto(updated);
 }

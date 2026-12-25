@@ -2,7 +2,10 @@ import {
   PAYMENT_METHODS,
   PAYMENT_SCENARIOS,
   PAYMENT_STATUSES,
+  SIMULATION_NOTICE,
   SIMULATION_PROVIDER,
+  SIMULATOR_VERSION,
+  type PaymentAttemptDto,
   type PaymentMethod,
   type PaymentScenario,
   type PaymentStatus,
@@ -66,7 +69,7 @@ const paymentAttemptSchema = new Schema<PaymentAttemptDocument>(
       },
     },
     idempotencyKey: { type: String, required: true, trim: true, minlength: 8, maxlength: 128 },
-    simulatorVersion: { type: String, required: true, default: '1.0.0', maxlength: 32 },
+    simulatorVersion: { type: String, required: true, default: SIMULATOR_VERSION, maxlength: 32 },
     resolvedAt: { type: Date },
     metadata: { type: Map, of: String },
   },
@@ -75,6 +78,29 @@ const paymentAttemptSchema = new Schema<PaymentAttemptDocument>(
 
 paymentAttemptSchema.index({ userId: 1, orderId: 1, idempotencyKey: 1 }, { unique: true });
 paymentAttemptSchema.index({ orderId: 1, createdAt: -1 });
+
+export type PaymentAttemptDtoSource = PaymentAttemptDocument & { _id: Types.ObjectId };
+
+export function toPaymentAttemptDto(attempt: PaymentAttemptDtoSource): PaymentAttemptDto {
+  return {
+    id: attempt._id.toString(),
+    attemptReference: attempt.attemptReference,
+    orderId: attempt.orderId.toString(),
+    userId: attempt.userId.toString(),
+    amountPaise: attempt.amountPaise,
+    currency: attempt.currency,
+    method: attempt.method,
+    scenario: attempt.scenario,
+    status: attempt.status,
+    provider: attempt.provider,
+    isSimulated: attempt.isSimulated,
+    paymentNotice: SIMULATION_NOTICE,
+    simulatorVersion: attempt.simulatorVersion,
+    ...(attempt.resolvedAt !== undefined ? { resolvedAt: attempt.resolvedAt.toISOString() } : {}),
+    createdAt: attempt.createdAt.toISOString(),
+    updatedAt: attempt.updatedAt.toISOString(),
+  };
+}
 
 export const PaymentAttemptModel = model<PaymentAttemptDocument>(
   'PaymentAttempt',

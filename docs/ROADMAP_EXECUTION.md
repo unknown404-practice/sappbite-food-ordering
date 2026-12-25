@@ -178,14 +178,23 @@ Date: `2026-12-24` (branch: `feat/day-06-orders-pricing`)
 
 ## Day 7 — Synthetic payment simulator, payment lifecycle, and admin fulfillment
 
-| Task ID    | Description                                                             | Status    | Evidence / Notes |
-| ---------- | ----------------------------------------------------------------------- | --------- | ---------------- |
-| `TASK-7.1` | Internal simulator contract (`apps/api/src/modules/payment-simulator/`) | `PENDING` |                  |
-| `TASK-7.2` | Persistent `PaymentAttempt` and `PaymentSimulationEvent` models         | `PENDING` |                  |
-| `TASK-7.3` | Deterministic internal simulation execution                             | `PENDING` |                  |
-| `TASK-7.4` | Payment simulator APIs (no webhooks, no external calls)                 | `PENDING` |                  |
-| `TASK-7.5` | Simulated checkout UI with explicit no-money-movement notice            | `PENDING` |                  |
-| `TASK-7.6` | Admin payment visibility and validated fulfillment transitions          | `PENDING` |                  |
+| Task ID    | Description                                                             | Status     | Evidence / Notes                                                                                                                                                |
+| ---------- | ----------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TASK-7.1` | Internal simulator contract (`apps/api/src/modules/payment-simulator/`) | `COMPLETE` | `payment-simulator.{types,schema,events,repository,service,controller}.ts`; synthetic methods (`SIMULATED_CARD`/`UPI`/`WALLET`), 5 scenarios, config gating     |
+| `TASK-7.2` | Persistent `PaymentAttempt` and `PaymentSimulationEvent` models         | `COMPLETE` | `toPaymentAttemptDto`, `toPaymentSimulationEventDto`, unique `attemptReference`/`eventKey`, `(userId, orderId, idempotencyKey)` index, zero real credentials    |
+| `TASK-7.3` | Deterministic internal simulation execution                             | `COMPLETE` | Atomic order claim + state transitions, idempotent event recording, `SIMULATED_SUCCEEDED` only confirms `PENDING_PAYMENT` order                                 |
+| `TASK-7.4` | Payment simulator APIs (no webhooks, no external calls)                 | `COMPLETE` | `POST /payments/simulations`, `GET /payments/simulations/:attemptId`, `GET /orders/:orderId/payment-history`, admin `/payment-history` & `/resolve`             |
+| `TASK-7.5` | Simulated checkout UI with explicit no-money-movement notice            | `COMPLETE` | `SimulatedPaymentPage` (`/orders/:orderId/payment`), Demo Card/UPI/Wallet (no credential inputs), 5 scenarios, reload persistence, retry flow                   |
+| `TASK-7.6` | Admin payment visibility and validated fulfillment transitions          | `COMPLETE` | Admin `OrdersPage` & `OrderDetailPage`, `PATCH /admin/orders/:orderId/status`, fulfillment blocked until `SIMULATED_SUCCEEDED`, `SIMULATED_PROCESSING` resolver |
+
+### Day 7 Verification Evidence
+
+Date: `2026-12-25` (branch: `feat/day-07-payment-simulator`)
+
+- **`format:check`, `lint`, `typecheck`, `test`, `build`:** All passed cleanly with zero ESLint errors/warnings.
+- **Payment simulator & fulfillment integration tests (`payment-simulator.integration.test.ts`, `mongodb-memory-server` 8.0.4 + Supertest):** Verified `401`/`403` RBAC, cross-customer IDOR (`403`), `.strict()` client-tampering rejection (`400`), `APPROVE` confirmation + `Idempotency-Key` replay (`200`) & conflict (`409`), `DECLINE`/`CANCEL`/`TIMEOUT` retry preservation, `PROCESSING` lock & admin resolver, `PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION=false` enforcement, and `CONFIRMED -> PREPARING -> READY -> OUT_FOR_DELIVERY -> DELIVERED` state machine.
+- **Storefront & Admin UI tests (`payment-simulator.test.tsx`, `checkout-and-orders.test.tsx`, `orders.test.tsx`):** Verified `CheckoutPage` -> `SimulatedPaymentPage` navigation, persistent simulation-only disclosure without credential inputs, `DECLINE` -> retry -> `APPROVE` flow, reload persistence of `SIMULATED_PROCESSING`, and admin order queue/detail payment visibility, resolver, and fulfillment transitions.
+- **Architecture deliverable:** Added `ADR-015` in `docs/DECISIONS.md`.
 
 ## Day 8 — Docker Compose, reproducible environment, and runtime operations
 

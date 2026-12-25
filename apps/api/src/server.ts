@@ -69,6 +69,11 @@ async function start(): Promise<void> {
     logger,
     uploadDir: resolveUploadDir(env.UPLOAD_DIR),
     maxUploadBytes: env.MAX_UPLOAD_BYTES,
+    paymentSimulator: {
+      enabled: env.PAYMENT_SIMULATOR_ENABLED,
+      allowScenarioSelection: env.PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION,
+      defaultScenario: env.PAYMENT_SIMULATOR_DEFAULT_SCENARIO,
+    },
     auth: {
       accessSecret: env.JWT_ACCESS_SECRET,
       issuer: env.JWT_ISSUER,

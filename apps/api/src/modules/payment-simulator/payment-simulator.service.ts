@@ -1,0 +1,461 @@
+import { randomBytes } from 'node:crypto';
+import {
+  SIMULATION_NOTICE,
+  SIMULATION_PROVIDER,
+  type OrderPaymentHistoryData,
+  type PaymentAttemptDto,
+  type PaymentSimulationResultDto,
+  type UserRole,
+} from '@sappbite/contracts';
+import { Types } from 'mongoose';
+import { parseWithSchema } from '../../lib/validation.js';
+import { AppError } from '../../middleware/error-handler.js';
+import { toOrderDto } from '../../models/order.model.js';
+import { toPaymentAttemptDto } from '../../models/payment-attempt.model.js';
+import { toPaymentSimulationEventDto } from '../../models/payment-simulation-event.model.js';
+import { recordSimulationEventIdempotently } from './payment-simulator.events.js';
+import {
+  claimOrderForSimulation,
+  createPendingAttempt,
+  findAttemptById,
+  findAttemptByIdempotency,
+  findOrderById,
+  listAttemptsByOrderId,
+  listEventsByAttemptId,
+  listEventsByOrderId,
+  restoreClaimedOrderPaymentStatus,
+  transitionAttemptStatus,
+  updateOrderAfterSimulation,
+} from './payment-simulator.repository.js';
+import { objectIdSchema } from './payment-simulator.schema.js';
+import {
+  resolveScenarioTransition,
+  type ExecuteSimulationInput,
+  type ExecuteSimulationServiceResult,
+  type PaymentSimulatorConfig,
+} from './payment-simulator.types.js';
+
+function isMongoDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+function generateAttemptReference(now = new Date()): string {
+  const yyyy = now.getUTCFullYear();
+  const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(now.getUTCDate()).padStart(2, '0');
+  const suffix = randomBytes(5).toString('hex').toUpperCase();
+  return `SIM-${yyyy}${mm}${dd}-${suffix}`;
+}
+
+async function buildIdempotentResult(
+  attempt: NonNullable<Awaited<ReturnType<typeof findAttemptByIdempotency>>>,
+): Promise<PaymentSimulationResultDto> {
+  const [order, events] = await Promise.all([
+    findOrderById(attempt.orderId),
+    listEventsByAttemptId(attempt._id),
+  ]);
+  if (!order) {
+    throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+  }
+  return {
+    attempt: toPaymentAttemptDto(attempt),
+    order: toOrderDto(order),
+    events: events.map(toPaymentSimulationEventDto),
+    isSimulated: true,
+    provider: SIMULATION_PROVIDER,
+    paymentNotice: SIMULATION_NOTICE,
+  };
+}
+
+export async function executePaymentSimulation(
+  userId: string,
+  input: ExecuteSimulationInput,
+  config: PaymentSimulatorConfig,
+): Promise<ExecuteSimulationServiceResult> {
+  if (!config.enabled) {
+    throw new AppError(
+      503,
+      'PAYMENT_SIMULATOR_DISABLED',
+      'The internal payment simulator is currently disabled.',
+    );
+  }
+
+  if (!config.allowScenarioSelection && input.scenario !== undefined) {
+    throw new AppError(
+      403,
+      'SCENARIO_SELECTION_DISABLED',
+      'Client scenario selection is disabled by server configuration.',
+    );
+  }
+
+  const effectiveScenario = config.allowScenarioSelection
+    ? (input.scenario ?? config.defaultScenario)
+    : config.defaultScenario;
+
+  const userObjectId = new Types.ObjectId(userId);
+  const orderObjectId = new Types.ObjectId(input.orderId);
+
+  const existingAttempt = await findAttemptByIdempotency(
+    userObjectId,
+    orderObjectId,
+    input.idempotencyKey,
+  );
+  if (existingAttempt) {
+    if (existingAttempt.method !== input.method || existingAttempt.scenario !== effectiveScenario) {
+      throw new AppError(
+        409,
+        'IDEMPOTENCY_KEY_CONFLICT',
+        'This idempotencyKey was already used with different simulation parameters.',
+      );
+    }
+    return {
+      result: await buildIdempotentResult(existingAttempt),
+      created: false,
+    };
+  }
+
+  const order = await findOrderById(orderObjectId);
+  if (!order) {
+    throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+  }
+  if (order.userId.toString() !== userId) {
+    throw new AppError(403, 'FORBIDDEN', 'You do not have access to this order.');
+  }
+  if (order.orderStatus !== 'PENDING_PAYMENT' || order.paymentStatus === 'SIMULATED_SUCCEEDED') {
+    throw new AppError(
+      409,
+      'ORDER_NOT_ELIGIBLE_FOR_PAYMENT',
+      'This order is not eligible for payment simulation.',
+    );
+  }
+  if (
+    order.paymentStatus === 'SIMULATED_PROCESSING' ||
+    order.paymentStatus === 'SIMULATED_PENDING'
+  ) {
+    throw new AppError(
+      409,
+      'PAYMENT_SIMULATION_IN_PROGRESS',
+      'A simulated payment attempt is already pending or processing for this order.',
+    );
+  }
+
+  const claimedOrder = await claimOrderForSimulation(orderObjectId, userObjectId);
+  if (!claimedOrder) {
+    const concurrentAttempt = await findAttemptByIdempotency(
+      userObjectId,
+      orderObjectId,
+      input.idempotencyKey,
+    );
+    if (concurrentAttempt) {
+      if (
+        concurrentAttempt.method !== input.method ||
+        concurrentAttempt.scenario !== effectiveScenario
+      ) {
+        throw new AppError(
+          409,
+          'IDEMPOTENCY_KEY_CONFLICT',
+          'This idempotencyKey was already used with different simulation parameters.',
+        );
+      }
+      return {
+        result: await buildIdempotentResult(concurrentAttempt),
+        created: false,
+      };
+    }
+
+    const latestOrder = await findOrderById(orderObjectId);
+    if (
+      latestOrder &&
+      (latestOrder.paymentStatus === 'SIMULATED_PROCESSING' ||
+        latestOrder.paymentStatus === 'SIMULATED_PENDING')
+    ) {
+      throw new AppError(
+        409,
+        'PAYMENT_SIMULATION_IN_PROGRESS',
+        'A simulated payment attempt is already pending or processing for this order.',
+      );
+    }
+    throw new AppError(
+      409,
+      'ORDER_NOT_ELIGIBLE_FOR_PAYMENT',
+      'This order is no longer eligible for payment simulation.',
+    );
+  }
+
+  const previousPaymentStatus = claimedOrder.paymentStatus;
+  let pendingAttempt: Awaited<ReturnType<typeof createPendingAttempt>> | null = null;
+
+  try {
+    for (let retry = 0; retry < 3; retry += 1) {
+      try {
+        pendingAttempt = await createPendingAttempt({
+          attemptReference: generateAttemptReference(),
+          orderId: orderObjectId,
+          userId: userObjectId,
+          amountPaise: claimedOrder.pricing.totalPaise,
+          method: input.method,
+          scenario: effectiveScenario,
+          idempotencyKey: input.idempotencyKey,
+        });
+        break;
+      } catch (error) {
+        if (!isMongoDuplicateKeyError(error)) {
+          throw error;
+        }
+        const duplicateAttempt = await findAttemptByIdempotency(
+          userObjectId,
+          orderObjectId,
+          input.idempotencyKey,
+        );
+        if (duplicateAttempt) {
+          await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
+          if (
+            duplicateAttempt.method !== input.method ||
+            duplicateAttempt.scenario !== effectiveScenario
+          ) {
+            throw new AppError(
+              409,
+              'IDEMPOTENCY_KEY_CONFLICT',
+              'This idempotencyKey was already used with different simulation parameters.',
+            );
+          }
+          return {
+            result: await buildIdempotentResult(duplicateAttempt),
+            created: false,
+          };
+        }
+      }
+    }
+  } catch (error) {
+    await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
+    throw error;
+  }
+
+  if (!pendingAttempt) {
+    await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
+    throw new AppError(
+      500,
+      'SIMULATION_ATTEMPT_FAILED',
+      'Unable to allocate a unique simulation attempt reference.',
+    );
+  }
+
+  const now = new Date();
+  const transition = resolveScenarioTransition(effectiveScenario);
+
+  const transitionedAttempt = await transitionAttemptStatus({
+    attemptId: pendingAttempt._id,
+    fromStatus: 'SIMULATED_PENDING',
+    toStatus: transition.nextStatus,
+    ...(transition.isTerminal ? { resolvedAt: now } : {}),
+  });
+
+  if (!transitionedAttempt) {
+    await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
+    throw new AppError(
+      409,
+      'INVALID_SIMULATION_STATE_TRANSITION',
+      'Unable to transition simulated payment attempt state.',
+    );
+  }
+
+  const event = await recordSimulationEventIdempotently({
+    eventKey: `evt_${transitionedAttempt.attemptReference}_${transition.nextStatus}`,
+    attemptId: transitionedAttempt._id,
+    orderId: orderObjectId,
+    eventType: transition.eventType,
+    previousStatus: 'SIMULATED_PENDING',
+    nextStatus: transition.nextStatus,
+    result: transition.resultCode,
+    diagnosticMessage: transition.diagnosticMessage,
+    occurredAt: now,
+  });
+
+  const updatedOrder = await updateOrderAfterSimulation({
+    orderId: orderObjectId,
+    attemptId: transitionedAttempt._id,
+    paymentStatus: transition.nextStatus,
+    confirmOrder: transition.confirmsOrder,
+    actorRole: 'system',
+    reason: transition.confirmsOrder
+      ? `Simulated payment succeeded (${transitionedAttempt.attemptReference}) — no real money moved`
+      : transition.diagnosticMessage,
+    changedAt: now,
+  });
+
+  if (!updatedOrder) {
+    throw new AppError(
+      409,
+      'ORDER_UPDATE_CONFLICT',
+      'Unable to update order state after payment simulation.',
+    );
+  }
+
+  return {
+    result: {
+      attempt: toPaymentAttemptDto(transitionedAttempt),
+      order: toOrderDto(updatedOrder),
+      events: [event],
+      isSimulated: true,
+      provider: SIMULATION_PROVIDER,
+      paymentNotice: SIMULATION_NOTICE,
+    },
+    created: true,
+  };
+}
+
+export async function getCustomerPaymentAttempt(
+  userId: string,
+  attemptId: string,
+): Promise<PaymentAttemptDto> {
+  const validAttemptId = parseWithSchema(
+    objectIdSchema,
+    attemptId,
+    'Invalid payment attempt ID format.',
+  );
+  const attempt = await findAttemptById(new Types.ObjectId(validAttemptId));
+  if (!attempt) {
+    throw new AppError(404, 'PAYMENT_ATTEMPT_NOT_FOUND', 'Payment simulation attempt not found.');
+  }
+  if (attempt.userId.toString() !== userId) {
+    throw new AppError(403, 'FORBIDDEN', 'You do not have access to this payment attempt.');
+  }
+  return toPaymentAttemptDto(attempt);
+}
+
+export async function getOrderPaymentHistory(
+  orderId: string,
+  requester: { userId: string; role: UserRole },
+): Promise<OrderPaymentHistoryData> {
+  const validOrderId = parseWithSchema(objectIdSchema, orderId, 'Invalid order ID format.');
+  const orderObjectId = new Types.ObjectId(validOrderId);
+  const order = await findOrderById(orderObjectId);
+  if (!order) {
+    throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+  }
+  if (requester.role === 'customer' && order.userId.toString() !== requester.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'You do not have access to this order.');
+  }
+
+  const [attempts, events] = await Promise.all([
+    listAttemptsByOrderId(orderObjectId),
+    listEventsByOrderId(orderObjectId),
+  ]);
+
+  return {
+    orderId: order._id.toString(),
+    orderNumber: order.orderNumber,
+    orderStatus: order.orderStatus,
+    paymentStatus: order.paymentStatus,
+    isPaymentSimulated: true,
+    paymentNotice: SIMULATION_NOTICE,
+    attempts: attempts.map(toPaymentAttemptDto),
+    events: events.map(toPaymentSimulationEventDto),
+  };
+}
+
+export async function resolveProcessingSimulation(
+  adminId: string,
+  attemptId: string,
+  input: { outcome: 'APPROVE' | 'DECLINE' | 'CANCEL' | 'TIMEOUT'; reason?: string | undefined },
+): Promise<PaymentSimulationResultDto> {
+  const validAttemptId = parseWithSchema(
+    objectIdSchema,
+    attemptId,
+    'Invalid payment attempt ID format.',
+  );
+  const attemptObjectId = new Types.ObjectId(validAttemptId);
+  const attempt = await findAttemptById(attemptObjectId);
+  if (!attempt) {
+    throw new AppError(404, 'PAYMENT_ATTEMPT_NOT_FOUND', 'Payment simulation attempt not found.');
+  }
+  if (attempt.status !== 'SIMULATED_PROCESSING') {
+    throw new AppError(
+      409,
+      'PAYMENT_ATTEMPT_ALREADY_RESOLVED',
+      'Only attempts in SIMULATED_PROCESSING status can be resolved.',
+    );
+  }
+
+  const order = await findOrderById(attempt.orderId);
+  if (!order) {
+    throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+  }
+  if (order.orderStatus !== 'PENDING_PAYMENT') {
+    throw new AppError(
+      409,
+      'ORDER_NOT_ELIGIBLE_FOR_PAYMENT',
+      'Order is no longer in PENDING_PAYMENT state.',
+    );
+  }
+
+  const now = new Date();
+  const transition = resolveScenarioTransition(input.outcome);
+
+  const transitionedAttempt = await transitionAttemptStatus({
+    attemptId: attempt._id,
+    fromStatus: 'SIMULATED_PROCESSING',
+    toStatus: transition.nextStatus,
+    resolvedAt: now,
+  });
+
+  if (!transitionedAttempt) {
+    throw new AppError(
+      409,
+      'PAYMENT_ATTEMPT_ALREADY_RESOLVED',
+      'This payment simulation attempt has already been resolved.',
+    );
+  }
+
+  const reasonNote = input.reason ? ` Reason: ${input.reason}` : '';
+  const event = await recordSimulationEventIdempotently({
+    eventKey: `evt_${transitionedAttempt.attemptReference}_RESOLVE_${transition.nextStatus}`,
+    attemptId: transitionedAttempt._id,
+    orderId: attempt.orderId,
+    eventType: `ADMIN_RESOLVED_${transition.eventType}`,
+    previousStatus: 'SIMULATED_PROCESSING',
+    nextStatus: transition.nextStatus,
+    result: transition.resultCode,
+    diagnosticMessage:
+      `Admin (${adminId}) resolved processing simulation to ${transition.nextStatus}.${reasonNote}`.slice(
+        0,
+        300,
+      ),
+    occurredAt: now,
+  });
+
+  const updatedOrder = await updateOrderAfterSimulation({
+    orderId: attempt.orderId,
+    attemptId: transitionedAttempt._id,
+    paymentStatus: transition.nextStatus,
+    confirmOrder: transition.confirmsOrder,
+    actorRole: 'admin',
+    actorId: new Types.ObjectId(adminId),
+    reason:
+      input.reason ??
+      `Admin resolved processing simulation (${transitionedAttempt.attemptReference}) as ${transition.nextStatus}`,
+    changedAt: now,
+  });
+
+  if (!updatedOrder) {
+    throw new AppError(
+      409,
+      'ORDER_UPDATE_CONFLICT',
+      'Unable to update order state after resolving simulation.',
+    );
+  }
+
+  return {
+    attempt: toPaymentAttemptDto(transitionedAttempt),
+    order: toOrderDto(updatedOrder),
+    events: [event],
+    isSimulated: true,
+    provider: SIMULATION_PROVIDER,
+    paymentNotice: SIMULATION_NOTICE,
+  };
+}

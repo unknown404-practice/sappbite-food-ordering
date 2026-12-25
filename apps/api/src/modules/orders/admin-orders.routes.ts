@@ -1,5 +1,6 @@
 import {
   adminOrderListQuerySchema,
+  updateAdminOrderStatusRequestSchema,
   type ApiSuccessResponse,
   type OrderDto,
   type OrderListData,
@@ -7,9 +8,10 @@ import {
 import { Router } from 'express';
 import { parseWithSchema } from '../../lib/validation.js';
 import { createRequireAuth, requireRole } from '../../middleware/auth.js';
+import { AppError } from '../../middleware/error-handler.js';
 import { getRequestId } from '../../middleware/request-id.js';
 import type { AuthTokenConfig } from '../auth/tokens.js';
-import { getAdminOrderById, listAdminOrders } from './orders.service.js';
+import { getAdminOrderById, listAdminOrders, updateAdminOrderStatus } from './orders.service.js';
 
 export interface CreateAdminOrdersRouterOptions {
   authConfig: AuthTokenConfig;
@@ -39,6 +41,25 @@ export function createAdminOrdersRouter(options: CreateAdminOrdersRouterOptions)
   router.get('/admin/orders/:orderId', async (req, res) => {
     const orderId = req.params['orderId'] ?? '';
     const data = await getAdminOrderById(orderId);
+    const payload: ApiSuccessResponse<OrderDto> = {
+      success: true,
+      data,
+      meta: { requestId: getRequestId(res.locals) },
+    };
+    res.status(200).json(payload);
+  });
+
+  router.patch('/admin/orders/:orderId/status', async (req, res) => {
+    if (!req.auth) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
+    }
+    const orderId = req.params['orderId'] ?? '';
+    const body = parseWithSchema(
+      updateAdminOrderStatusRequestSchema,
+      req.body,
+      'Invalid order status update payload.',
+    );
+    const data = await updateAdminOrderStatus(req.auth.userId, orderId, body);
     const payload: ApiSuccessResponse<OrderDto> = {
       success: true,
       data,

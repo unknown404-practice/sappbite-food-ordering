@@ -1,4 +1,8 @@
-import { PAYMENT_STATUSES, type PaymentStatus } from '@sappbite/contracts';
+import {
+  PAYMENT_STATUSES,
+  type PaymentSimulationEventDto,
+  type PaymentStatus,
+} from '@sappbite/contracts';
 import { model, Schema, type HydratedDocument, type Types } from 'mongoose';
 
 export interface PaymentSimulationEventDocument {
@@ -38,6 +42,28 @@ const paymentSimulationEventSchema = new Schema<PaymentSimulationEventDocument>(
 
 paymentSimulationEventSchema.index({ orderId: 1, occurredAt: -1 });
 paymentSimulationEventSchema.index({ attemptId: 1, occurredAt: -1 });
+
+export type PaymentSimulationEventDtoSource = PaymentSimulationEventDocument & {
+  _id: Types.ObjectId;
+};
+
+export function toPaymentSimulationEventDto(
+  event: PaymentSimulationEventDtoSource,
+): PaymentSimulationEventDto {
+  return {
+    id: event._id.toString(),
+    eventKey: event.eventKey,
+    attemptId: event.attemptId.toString(),
+    orderId: event.orderId.toString(),
+    eventType: event.eventType,
+    previousStatus: event.previousStatus,
+    nextStatus: event.nextStatus,
+    result: event.result,
+    diagnosticMessage: event.diagnosticMessage,
+    occurredAt: event.occurredAt.toISOString(),
+    isSimulated: true,
+  };
+}
 
 export const PaymentSimulationEventModel = model<PaymentSimulationEventDocument>(
   'PaymentSimulationEvent',

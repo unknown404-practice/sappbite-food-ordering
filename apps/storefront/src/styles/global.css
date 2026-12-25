@@ -1663,3 +1663,171 @@ input:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* Day 7 — Simulated Payment UI */
+.order-payment-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.sim-disclosure-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: var(--space-4);
+  font-size: 0.92rem;
+}
+
+.sim-disclosure-box strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--text);
+}
+
+.sim-disclosure-box p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.sim-outcome-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-5);
+}
+
+.sim-outcome-card h2 {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-serif);
+  font-size: 1.3rem;
+}
+
+.sim-outcome-card p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.sim-outcome-success {
+  border-left: 4px solid #166534;
+}
+
+.sim-outcome-warning {
+  border-left: 4px solid #b45309;
+}
+
+.sim-outcome-danger {
+  border-left: 4px solid var(--danger-text);
+}
+
+.sim-outcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.sim-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 var(--space-5);
+}
+
+.sim-fieldset legend {
+  font-weight: 600;
+  font-size: 1rem;
+  margin-bottom: var(--space-3);
+}
+
+.sim-option-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+}
+
+.sim-option-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.sim-option-card.is-selected {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.sim-option-card input {
+  align-self: flex-start;
+}
+
+.sim-option-title {
+  font-weight: 600;
+}
+
+.sim-option-hint {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.sim-scenario-help {
+  margin: 0 0 var(--space-3);
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.sim-scenario-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sim-scenario-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.sim-scenario-item.is-selected {
+  border-color: var(--accent);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.sim-attempts-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sim-attempt-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.sim-attempt-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.sim-attempt-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}

@@ -1,4 +1,9 @@
-import type { OrderStatus, PaymentStatus } from '@sappbite/contracts';
+import type {
+  OrderStatus,
+  PaymentMethod,
+  PaymentScenario,
+  PaymentStatus,
+} from '@sappbite/contracts';
 import type { BadgeVariant } from '../../components/Badge';
 
 export function formatOrderStatusLabel(status: OrderStatus): string {
@@ -93,4 +98,30 @@ export function formatOrderTimestamp(isoTimestamp: string): string {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
+}
+
+export function formatPaymentMethodLabel(method: PaymentMethod): string {
+  switch (method) {
+    case 'SIMULATED_CARD':
+      return 'Demo Card';
+    case 'SIMULATED_UPI':
+      return 'Demo UPI';
+    case 'SIMULATED_WALLET':
+      return 'Demo Wallet';
+  }
+}
+
+export function formatPaymentScenarioLabel(scenario: PaymentScenario): string {
+  switch (scenario) {
+    case 'APPROVE':
+      return 'Approve (Simulated Success)';
+    case 'DECLINE':
+      return 'Decline (Simulated Failure)';
+    case 'CANCEL':
+      return 'Cancel (Simulated Cancellation)';
+    case 'PROCESSING':
+      return 'Processing (Hold for Admin Resolver)';
+    case 'TIMEOUT':
+      return 'Timeout (Simulated Timeout)';
+  }
 }

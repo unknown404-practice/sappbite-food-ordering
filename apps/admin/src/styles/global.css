@@ -844,3 +844,105 @@ textarea:focus-visible {
   width: auto;
   margin-top: 0;
 }
+
+/* Day 7 — Admin Orders & Synthetic Payment Visibility */
+.order-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.admin-kv-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.75rem 0 0;
+}
+
+.admin-kv-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.4rem;
+}
+
+.admin-kv-list dt {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.admin-kv-list dd {
+  margin: 0;
+  font-weight: 500;
+  text-align: right;
+}
+
+.admin-order-items {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.admin-order-items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.admin-transition-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.sim-admin-disclosure {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.sim-resolver-box {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+
+.sim-resolver-box h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.sim-resolver-controls {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.admin-success-panel {
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  border: 1px solid #a6f4c5;
+  background: #ecfdf3;
+  color: #067647;
+  margin-bottom: 1rem;
+}
+
+.admin-timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.status-pill-sim {
+  background: #f5f3ff;
+  color: #5b21b6;
+}

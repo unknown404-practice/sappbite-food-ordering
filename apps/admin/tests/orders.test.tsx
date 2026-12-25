@@ -1,0 +1,268 @@
+import {
+  SIMULATION_NOTICE,
+  SIMULATION_PROVIDER,
+  type OrderDto,
+  type OrderPaymentHistoryData,
+} from '@sappbite/contracts';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/app/App';
+import { setAccessToken } from '../src/lib/api-client';
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const ADMIN_USER = {
+  id: '65a000000000000000000001',
+  name: 'Admin User',
+  email: 'admin@sappbite.test',
+  role: 'admin' as const,
+  isActive: true,
+  createdAt: '2026-12-22T00:00:00.000Z',
+  updatedAt: '2026-12-22T00:00:00.000Z',
+};
+
+const PROCESSING_ORDER: OrderDto = {
+  id: '65f0c1a9c4b0e12345678999',
+  orderNumber: 'SB-20261225-ADMIN01',
+  userId: '65a000000000000000000010',
+  items: [
+    {
+      foodId: '65f0c1a9c4b0e12345678901',
+      name: 'Greek Garden Salad',
+      imageKey: 'salad-greek-garden',
+      unitPricePaise: 21900,
+      quantity: 2,
+      lineTotalPaise: 43800,
+    },
+  ],
+  deliveryAddress: {
+    recipientName: 'Alice Customer',
+    email: 'alice@example.com',
+    phone: '+91 98765 43210',
+    addressLine1: '42 MG Road, Indiranagar',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    postalCode: '560038',
+  },
+  pricing: {
+    subtotalPaise: 43800,
+    deliveryFeePaise: 4000,
+    taxPaise: 2190,
+    discountPaise: 0,
+    totalPaise: 49990,
+    currency: 'INR',
+  },
+  currency: 'INR',
+  orderStatus: 'PENDING_PAYMENT',
+  paymentStatus: 'SIMULATED_PROCESSING',
+  latestPaymentAttemptId: '65f0c1a9c4b0e12345678a99',
+  isPaymentSimulated: true,
+  paymentNotice: SIMULATION_NOTICE,
+  statusHistory: [
+    {
+      toStatus: 'PENDING_PAYMENT',
+      actorRole: 'customer',
+      actorId: '65a000000000000000000010',
+      reason: 'Order created awaiting simulated payment',
+      changedAt: '2026-12-25T10:00:00.000Z',
+    },
+  ],
+  createdAt: '2026-12-25T10:00:00.000Z',
+  updatedAt: '2026-12-25T10:00:00.000Z',
+};
+
+describe('Admin Orders & Payment Visibility UI', () => {
+  beforeEach(() => {
+    setAccessToken(null);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setAccessToken(null);
+  });
+
+  it('lists orders, inspects simulated payment, resolves SIMULATED_PROCESSING, and advances fulfillment', async () => {
+    let currentOrder: OrderDto = { ...PROCESSING_ORDER };
+    let history: OrderPaymentHistoryData = {
+      orderId: currentOrder.id,
+      orderNumber: currentOrder.orderNumber,
+      orderStatus: currentOrder.orderStatus,
+      paymentStatus: currentOrder.paymentStatus,
+      isPaymentSimulated: true,
+      paymentNotice: SIMULATION_NOTICE,
+      attempts: [
+        {
+          id: '65f0c1a9c4b0e12345678a99',
+          attemptReference: 'SIM-20261225-PROC01',
+          orderId: currentOrder.id,
+          userId: currentOrder.userId,
+          amountPaise: currentOrder.pricing.totalPaise,
+          currency: 'INR',
+          method: 'SIMULATED_CARD',
+          scenario: 'PROCESSING',
+          status: 'SIMULATED_PROCESSING',
+          provider: SIMULATION_PROVIDER,
+          isSimulated: true,
+          paymentNotice: SIMULATION_NOTICE,
+          simulatorVersion: '1.0.0',
+          createdAt: '2026-12-25T10:01:00.000Z',
+          updatedAt: '2026-12-25T10:01:00.000Z',
+        },
+      ],
+      events: [],
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const method = init?.method ?? 'GET';
+
+        if (url.includes('/auth/refresh')) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: { user: ADMIN_USER, accessToken: 'admin-jwt', expiresInSeconds: 900 },
+              meta: { requestId: 'req_ref' },
+            }),
+          );
+        }
+
+        if (url.includes('/admin/orders?') && method === 'GET') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                items: [currentOrder],
+                pagination: {
+                  page: 1,
+                  pageSize: 15,
+                  totalItems: 1,
+                  totalPages: 1,
+                  hasNextPage: false,
+                  hasPreviousPage: false,
+                },
+              },
+              meta: { requestId: 'req_list' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${currentOrder.id}/payment-history`)) {
+          return Promise.resolve(
+            jsonResponse(200, { success: true, data: history, meta: { requestId: 'req_hist' } }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${currentOrder.id}`) && method === 'GET') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: currentOrder,
+              meta: { requestId: 'req_det' },
+            }),
+          );
+        }
+
+        if (
+          url.endsWith(`/admin/payment-simulations/65f0c1a9c4b0e12345678a99/resolve`) &&
+          method === 'POST'
+        ) {
+          const resolvedAttempt = {
+            ...history.attempts[0]!,
+            status: 'SIMULATED_SUCCEEDED' as const,
+            resolvedAt: '2026-12-25T10:02:00.000Z',
+          };
+          currentOrder = {
+            ...currentOrder,
+            orderStatus: 'CONFIRMED',
+            paymentStatus: 'SIMULATED_SUCCEEDED',
+          };
+          history = {
+            ...history,
+            orderStatus: 'CONFIRMED',
+            paymentStatus: 'SIMULATED_SUCCEEDED',
+            attempts: [resolvedAttempt],
+          };
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                attempt: resolvedAttempt,
+                order: currentOrder,
+                events: [],
+                isSimulated: true,
+                provider: SIMULATION_PROVIDER,
+                paymentNotice: SIMULATION_NOTICE,
+              },
+              meta: { requestId: 'req_res' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${currentOrder.id}/status`) && method === 'PATCH') {
+          const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+            orderStatus: 'PREPARING';
+          };
+          currentOrder = {
+            ...currentOrder,
+            orderStatus: body.orderStatus,
+          };
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: currentOrder,
+              meta: { requestId: 'req_stat' },
+            }),
+          );
+        }
+
+        return Promise.resolve(
+          jsonResponse(404, {
+            success: false,
+            error: { code: 'NOT_FOUND', message: 'Not found' },
+            meta: { requestId: 'req_404' },
+          }),
+        );
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/orders']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('SB-20261225-ADMIN01')).toBeInTheDocument();
+    expect(screen.getAllByText('SIMULATED_PROCESSING').length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole('link', { name: /inspect/i }));
+
+    expect(await screen.findByRole('heading', { name: 'SB-20261225-ADMIN01' })).toBeInTheDocument();
+    expect(screen.getByText(SIMULATION_NOTICE)).toBeInTheDocument();
+    expect(
+      screen.getByText(/fulfillment cannot start while payment is pending/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /move to preparing/i })).not.toBeInTheDocument();
+
+    // Resolve SIMULATED_PROCESSING -> APPROVE
+    fireEvent.click(screen.getByRole('button', { name: /resolve simulated processing/i }));
+
+    expect(
+      await screen.findByText(/resolved processing simulation \(SIM-20261225-PROC01\)/i),
+    ).toBeInTheDocument();
+
+    // Now Move to PREPARING is enabled
+    const preparingBtn = await screen.findByRole('button', { name: /move to preparing/i });
+    fireEvent.click(preparingBtn);
+
+    expect(await screen.findByText(/order status updated to PREPARING/i)).toBeInTheDocument();
+  });
+});
