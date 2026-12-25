@@ -443,6 +443,11 @@ export async function resolveProcessingSimulation(
   });
 
   if (!updatedOrder) {
+    await transitionAttemptStatus({
+      attemptId: transitionedAttempt._id,
+      fromStatus: transition.nextStatus,
+      toStatus: 'SIMULATED_PROCESSING',
+    }).catch(() => undefined);
     throw new AppError(
       409,
       'ORDER_UPDATE_CONFLICT',

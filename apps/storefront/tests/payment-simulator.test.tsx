@@ -351,4 +351,77 @@ describe('Storefront Simulated Payment UI', () => {
       expect(fetchMock).toHaveBeenCalled();
     });
   });
+
+  it('shows Order cancelled rather than processing when a SIMULATED_PROCESSING order is cancelled', async () => {
+    const cancelledOrder: OrderDto = {
+      ...BASE_ORDER,
+      orderStatus: 'CANCELLED',
+      paymentStatus: 'SIMULATED_PROCESSING',
+      latestPaymentAttemptId: '65f0c1a9c4b0e12345678a99',
+    };
+
+    const fetchMock = vi.fn().mockImplementation((input: string | URL | Request) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.includes('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { user: CUSTOMER_USER, accessToken: 'jwt-1', expiresInSeconds: 900 },
+            meta: { requestId: 'req_ref' },
+          }),
+        );
+      }
+
+      if (url.endsWith(`/orders/${BASE_ORDER.id}/payment-history`)) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              orderId: cancelledOrder.id,
+              orderNumber: cancelledOrder.orderNumber,
+              orderStatus: cancelledOrder.orderStatus,
+              paymentStatus: cancelledOrder.paymentStatus,
+              isPaymentSimulated: true,
+              paymentNotice: SIMULATION_NOTICE,
+              attempts: [],
+              events: [],
+            },
+            meta: { requestId: 'req_hist' },
+          }),
+        );
+      }
+
+      if (url.endsWith(`/orders/${BASE_ORDER.id}`)) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: cancelledOrder,
+            meta: { requestId: 'req_ord' },
+          }),
+        );
+      }
+
+      return Promise.resolve(
+        jsonResponse(404, {
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Not found' },
+          meta: { requestId: 'req_404' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/orders/${BASE_ORDER.id}/payment`]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: /order cancelled/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /simulated payment is processing/i }),
+    ).not.toBeInTheDocument();
+  });
 });

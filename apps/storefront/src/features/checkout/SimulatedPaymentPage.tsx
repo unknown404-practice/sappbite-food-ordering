@@ -103,7 +103,7 @@ export function SimulatedPaymentPage() {
     );
   }
 
-  if (status === 'loading' && (!order || order.id !== orderId)) {
+  if (status !== 'error' && (status === 'loading' || !order || order.id !== orderId)) {
     return (
       <section className="page-stack" aria-label="Loading simulated payment">
         <Skeleton width="16rem" height="2rem" />
@@ -163,13 +163,26 @@ export function SimulatedPaymentPage() {
       });
 
       setOrder(result.order);
-      // Refresh full payment history from API so reload state stays consistent
-      const refreshedHistory = await apiRequest<OrderPaymentHistoryData>(
-        `/orders/${encodeURIComponent(order.id)}/payment-history`,
-        { auth: true },
-      );
-      setHistory(refreshedHistory);
       idempotencyKeyRef.current = crypto.randomUUID();
+      try {
+        // Refresh full payment history from API so reload state stays consistent
+        const refreshedHistory = await apiRequest<OrderPaymentHistoryData>(
+          `/orders/${encodeURIComponent(order.id)}/payment-history`,
+          { auth: true },
+        );
+        setHistory(refreshedHistory);
+      } catch {
+        setHistory((prev) => ({
+          orderId: result.order.id,
+          orderNumber: result.order.orderNumber,
+          orderStatus: result.order.orderStatus,
+          paymentStatus: result.order.paymentStatus,
+          isPaymentSimulated: true,
+          paymentNotice: result.paymentNotice,
+          attempts: [result.attempt, ...(prev?.attempts ?? [])],
+          events: [...result.events, ...(prev?.events ?? [])],
+        }));
+      }
 
       if (result.attempt.status === 'SIMULATED_SUCCEEDED') {
         showToast('Demo payment successful — no money was moved.', 'success');
@@ -251,6 +264,22 @@ export function SimulatedPaymentPage() {
                 </Link>
               </div>
             </section>
+          ) : isOrderCancelled ? (
+            <section
+              className="sim-outcome-card sim-outcome-danger"
+              role="status"
+              aria-live="polite"
+            >
+              <h2>Order cancelled</h2>
+              <p>
+                This order was cancelled and is no longer eligible for simulated payment attempts.
+              </p>
+              <div className="sim-outcome-actions">
+                <Link className="btn btn-primary" to="/menu">
+                  Browse menu
+                </Link>
+              </div>
+            </section>
           ) : isProcessing ? (
             <section
               className="sim-outcome-card sim-outcome-warning"
@@ -269,22 +298,6 @@ export function SimulatedPaymentPage() {
                 </Button>
                 <Link className="btn btn-ghost" to={`/orders/${order.id}`}>
                   View order details
-                </Link>
-              </div>
-            </section>
-          ) : isOrderCancelled ? (
-            <section
-              className="sim-outcome-card sim-outcome-danger"
-              role="status"
-              aria-live="polite"
-            >
-              <h2>Order cancelled</h2>
-              <p>
-                This order was cancelled and is no longer eligible for simulated payment attempts.
-              </p>
-              <div className="sim-outcome-actions">
-                <Link className="btn btn-primary" to="/menu">
-                  Browse menu
                 </Link>
               </div>
             </section>

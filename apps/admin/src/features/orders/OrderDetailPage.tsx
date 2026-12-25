@@ -234,7 +234,7 @@ export function OrderDetailPage() {
             </div>
           </dl>
 
-          {processingAttempt ? (
+          {processingAttempt && order.orderStatus === 'PENDING_PAYMENT' ? (
             <div className="sim-resolver-box">
               <h3>Demo Simulator Resolver (SIMULATED_PROCESSING)</h3>
               <p className="admin-subtitle">
