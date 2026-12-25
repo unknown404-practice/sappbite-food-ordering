@@ -13,6 +13,27 @@ import { fetchAdminOrders } from './admin-orders.api';
 
 const PAGE_SIZE = 15;
 
+function getStatusPillClass(statusValue: OrderStatus | PaymentStatus): string {
+  switch (statusValue) {
+    case 'CONFIRMED':
+    case 'DELIVERED':
+    case 'SIMULATED_SUCCEEDED':
+      return 'status-pill status-pill-success';
+    case 'CANCELLED':
+    case 'SIMULATED_FAILED':
+    case 'SIMULATED_CANCELLED':
+      return 'status-pill status-pill-danger';
+    case 'PENDING_PAYMENT':
+    case 'SIMULATED_TIMEOUT':
+      return 'status-pill status-pill-warning';
+    case 'SIMULATED_PROCESSING':
+    case 'SIMULATED_PENDING':
+      return 'status-pill status-pill-sim';
+    default:
+      return 'status-pill';
+  }
+}
+
 export function OrdersPage() {
   const [items, setItems] = useState<OrderDto[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -163,7 +184,7 @@ export function OrdersPage() {
                 {items.map((order) => (
                   <tr key={order.id}>
                     <td>
-                      <strong>{order.orderNumber}</strong>
+                      <strong className="admin-order-num">{order.orderNumber}</strong>
                     </td>
                     <td>
                       <div>{order.deliveryAddress.recipientName}</div>
@@ -172,10 +193,14 @@ export function OrdersPage() {
                     <td>{order.items.reduce((sum, item) => sum + item.quantity, 0)}</td>
                     <td>{formatINR(order.pricing.totalPaise)}</td>
                     <td>
-                      <span className="status-pill">{order.orderStatus}</span>
+                      <span className={getStatusPillClass(order.orderStatus)}>
+                        {order.orderStatus}
+                      </span>
                     </td>
                     <td>
-                      <span className="status-pill status-pill-sim">{order.paymentStatus}</span>
+                      <span className={getStatusPillClass(order.paymentStatus)}>
+                        {order.paymentStatus}
+                      </span>
                     </td>
                     <td>{new Date(order.createdAt).toLocaleString('en-IN')}</td>
                     <td>

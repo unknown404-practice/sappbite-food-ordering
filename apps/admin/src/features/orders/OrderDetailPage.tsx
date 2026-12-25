@@ -7,7 +7,29 @@ import {
   type OrderPaymentHistoryData,
   type OrderStatus,
   type PaymentResolveOutcome,
+  type PaymentStatus,
 } from '@sappbite/contracts';
+
+function getStatusPillClass(statusValue: OrderStatus | PaymentStatus): string {
+  switch (statusValue) {
+    case 'CONFIRMED':
+    case 'DELIVERED':
+    case 'SIMULATED_SUCCEEDED':
+      return 'status-pill status-pill-success';
+    case 'CANCELLED':
+    case 'SIMULATED_FAILED':
+    case 'SIMULATED_CANCELLED':
+      return 'status-pill status-pill-danger';
+    case 'PENDING_PAYMENT':
+    case 'SIMULATED_TIMEOUT':
+      return 'status-pill status-pill-warning';
+    case 'SIMULATED_PROCESSING':
+    case 'SIMULATED_PENDING':
+      return 'status-pill status-pill-sim';
+    default:
+      return 'status-pill';
+  }
+}
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -220,7 +242,8 @@ export function OrderDetailPage() {
         <div className="card">
           <h2>Fulfillment Status</h2>
           <p>
-            Current status: <span className="status-pill">{order.orderStatus}</span>
+            Current status:{' '}
+            <span className={getStatusPillClass(order.orderStatus)}>{order.orderStatus}</span>
           </p>
 
           {order.orderStatus === 'PENDING_PAYMENT' ? (
@@ -258,7 +281,9 @@ export function OrderDetailPage() {
             <div>
               <dt>Payment Status (Simulated)</dt>
               <dd>
-                <span className="status-pill status-pill-sim">{order.paymentStatus}</span>
+                <span className={getStatusPillClass(order.paymentStatus)}>
+                  {order.paymentStatus}
+                </span>
               </dd>
             </div>
             <div>
