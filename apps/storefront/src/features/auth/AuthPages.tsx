@@ -105,7 +105,7 @@ export function LoginPage() {
       <p className="eyebrow">Customer Account</p>
       <h1 id="login-heading">Sign in to SappBite</h1>
       <p className="auth-subtitle">
-        Access your cart, checkout simulator, and order history with a secure session.
+        Access your cart, checkout, and order history with a secure session.
       </p>
 
       {state?.reason === 'auth_required' && (

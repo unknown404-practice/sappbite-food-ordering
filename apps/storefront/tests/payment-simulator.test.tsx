@@ -219,36 +219,34 @@ describe('Storefront Simulated Payment UI', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: new RegExp(`Simulated Payment for ${BASE_ORDER.orderNumber}`, 'i'),
+        name: new RegExp(`Payment for ${BASE_ORDER.orderNumber}`, 'i'),
       }),
     ).toBeInTheDocument();
 
-    // Persistent simulation-only disclosure and demo method labels
-    expect(screen.getByText(SIMULATION_NOTICE)).toBeInTheDocument();
-    expect(screen.getByText('Demo Card')).toBeInTheDocument();
-    expect(screen.getByText('Demo UPI')).toBeInTheDocument();
-    expect(screen.getByText('Demo Wallet')).toBeInTheDocument();
+    // Clean method labels without simulation/demo wording or credential inputs
+    expect(screen.queryByText(SIMULATION_NOTICE)).not.toBeInTheDocument();
+    expect(screen.getByText('Card')).toBeInTheDocument();
+    expect(screen.getByText('UPI')).toBeInTheDocument();
+    expect(screen.getByText('Wallet')).toBeInTheDocument();
 
     // Ensure no real credential inputs exist
     expect(screen.queryByLabelText(/card number|cvv|expiry|otp|upi pin/i)).not.toBeInTheDocument();
 
     // Run DECLINE scenario
-    fireEvent.click(screen.getByLabelText(/demo upi/i));
-    fireEvent.click(screen.getByLabelText(/decline \(simulated failure\)/i));
-    fireEvent.click(screen.getByRole('button', { name: /run simulated payment/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /instant upi transfer/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Decline$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /complete payment/i }));
 
-    expect(
-      await screen.findByText(/simulated: failed — order is not confirmed/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/failed — order is not confirmed/i)).toBeInTheDocument();
     expect(screen.getAllByText('SIM-20261225-0001').length).toBeGreaterThanOrEqual(1);
 
     // Retry with APPROVE scenario
-    fireEvent.click(screen.getByLabelText(/approve \(simulated success\)/i));
-    fireEvent.click(screen.getByRole('button', { name: /run simulated payment/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Approve$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /complete payment/i }));
 
     expect(
       await screen.findByRole('heading', {
-        name: /demo payment successful — no money was moved/i,
+        name: /payment successful/i,
       }),
     ).toBeInTheDocument();
     expect(screen.getAllByText('SIM-20261225-0002').length).toBeGreaterThanOrEqual(1);
@@ -340,12 +338,10 @@ describe('Storefront Simulated Payment UI', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: /simulated payment is processing/i }),
+      await screen.findByRole('heading', { name: /payment is processing/i }),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/SIM-20261225-PROC99/).length).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.queryByRole('button', { name: /run simulated payment/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /complete payment/i })).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalled();
@@ -421,7 +417,7 @@ describe('Storefront Simulated Payment UI', () => {
 
     expect(await screen.findByRole('heading', { name: /order cancelled/i })).toBeInTheDocument();
     expect(
-      screen.queryByRole('heading', { name: /simulated payment is processing/i }),
+      screen.queryByRole('heading', { name: /payment is processing/i }),
     ).not.toBeInTheDocument();
   });
 

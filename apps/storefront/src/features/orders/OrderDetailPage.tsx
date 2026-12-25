@@ -112,7 +112,7 @@ export function OrderDetailPage() {
           </Badge>
         </div>
         <div className="order-status-pill-group">
-          <span className="order-status-label">Payment (Simulated):</span>
+          <span className="order-status-label">Payment:</span>
           <Badge variant={getPaymentStatusBadgeVariant(order.paymentStatus)}>
             {formatPaymentStatusLabel(order.paymentStatus)}
           </Badge>
@@ -127,10 +127,10 @@ export function OrderDetailPage() {
         <div className="order-payment-cta-row">
           <Link className="btn btn-primary" to={`/orders/${order.id}/payment`}>
             {order.paymentStatus === 'NOT_STARTED'
-              ? 'Continue to simulated payment'
+              ? 'Continue to payment'
               : order.paymentStatus === 'SIMULATED_PROCESSING'
-                ? 'View simulated payment status'
-                : 'Retry simulated payment'}
+                ? 'View payment status'
+                : 'Retry payment'}
           </Link>
         </div>
       ) : null}

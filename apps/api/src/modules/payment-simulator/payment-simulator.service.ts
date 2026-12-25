@@ -384,7 +384,7 @@ export async function executePaymentSimulation(
     confirmOrder: transition.confirmsOrder,
     actorRole: 'system',
     reason: transition.confirmsOrder
-      ? `Simulated payment succeeded (${transitionedAttempt.attemptReference}) — no real money moved`
+      ? `Payment succeeded (${transitionedAttempt.attemptReference})`
       : transition.diagnosticMessage,
     changedAt: now,
   });

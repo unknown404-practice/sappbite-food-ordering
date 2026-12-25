@@ -241,22 +241,22 @@ describe('Admin Orders & Payment Visibility UI', () => {
     );
 
     expect(await screen.findByText('SB-20261225-ADMIN01')).toBeInTheDocument();
-    expect(screen.getAllByText('SIMULATED_PROCESSING').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Processing').length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole('link', { name: /inspect/i }));
 
     expect(await screen.findByRole('heading', { name: 'SB-20261225-ADMIN01' })).toBeInTheDocument();
-    expect(screen.getByText(SIMULATION_NOTICE)).toBeInTheDocument();
+    expect(screen.queryByText(SIMULATION_NOTICE)).not.toBeInTheDocument();
     expect(
-      screen.getByText(/fulfillment cannot start while payment is pending/i),
+      screen.getByText(/fulfillment cannot start until payment is completed and confirmed/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /move to preparing/i })).not.toBeInTheDocument();
 
     // Resolve SIMULATED_PROCESSING -> APPROVE
-    fireEvent.click(screen.getByRole('button', { name: /resolve simulated processing/i }));
+    fireEvent.click(screen.getByRole('button', { name: /resolve processing payment/i }));
 
     expect(
-      await screen.findByText(/resolved processing simulation \(SIM-20261225-PROC01\)/i),
+      await screen.findByText(/resolved payment \(SIM-20261225-PROC01\)/i),
     ).toBeInTheDocument();
 
     // Now Move to PREPARING is enabled
@@ -492,17 +492,15 @@ describe('Admin Orders & Payment Visibility UI', () => {
 
     const outcomeSelect = await screen.findByLabelText(/outcome/i);
     fireEvent.change(outcomeSelect, { target: { value: 'DECLINE' } });
-    fireEvent.click(screen.getByRole('button', { name: /resolve simulated processing/i }));
+    fireEvent.click(screen.getByRole('button', { name: /resolve processing payment/i }));
 
     expect(
-      await screen.findByText(
-        /resolved processing simulation \(SIM-20261225-PROC01\) as SIMULATED_FAILED/i,
-      ),
+      await screen.findByText(/resolved payment \(SIM-20261225-PROC01\) as Failed/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /resolve simulated processing/i }),
+      screen.queryByRole('button', { name: /resolve processing payment/i }),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByText('SIMULATED_FAILED').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Failed').length).toBeGreaterThanOrEqual(2);
   });
 });

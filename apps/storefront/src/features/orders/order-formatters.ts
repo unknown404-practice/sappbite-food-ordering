@@ -44,19 +44,19 @@ export function getOrderStatusBadgeVariant(status: OrderStatus): BadgeVariant {
 export function formatPaymentStatusLabel(status: PaymentStatus): string {
   switch (status) {
     case 'NOT_STARTED':
-      return 'Simulation not started';
+      return 'Not started';
     case 'SIMULATED_PENDING':
-      return 'Simulated: Pending';
+      return 'Pending';
     case 'SIMULATED_PROCESSING':
-      return 'Simulated: Processing';
+      return 'Processing';
     case 'SIMULATED_SUCCEEDED':
-      return 'Simulated: Succeeded';
+      return 'Paid';
     case 'SIMULATED_FAILED':
-      return 'Simulated: Failed';
+      return 'Failed';
     case 'SIMULATED_CANCELLED':
-      return 'Simulated: Cancelled';
+      return 'Cancelled';
     case 'SIMULATED_TIMEOUT':
-      return 'Simulated: Timed out';
+      return 'Timed out';
   }
 }
 
@@ -78,18 +78,18 @@ export function getPaymentStatusBadgeVariant(status: PaymentStatus): BadgeVarian
 export function getSimulationStatusMessage(status: PaymentStatus): string {
   switch (status) {
     case 'NOT_STARTED':
-      return 'This order is awaiting synthetic payment simulation. No real payment is processed and no money is moved.';
+      return 'Complete payment to confirm this order.';
     case 'SIMULATED_PENDING':
     case 'SIMULATED_PROCESSING':
-      return 'A synthetic payment attempt is currently pending resolution. Fulfillment remains paused until the simulator records a successful outcome.';
+      return 'Payment is currently processing. Fulfillment remains paused until payment is confirmed.';
     case 'SIMULATED_FAILED':
-      return 'The latest simulated payment attempt was declined. Your order has been preserved as pending payment so you can retry.';
+      return 'The latest payment attempt was declined. Your order remains pending payment so you can retry.';
     case 'SIMULATED_CANCELLED':
-      return 'The latest simulated payment attempt was cancelled. Your order has been preserved as pending payment so you can retry.';
+      return 'The latest payment attempt was cancelled. Your order remains pending payment so you can retry.';
     case 'SIMULATED_TIMEOUT':
-      return 'The latest simulated payment attempt timed out. Your order has been preserved as pending payment so you can retry.';
+      return 'The latest payment attempt timed out. Your order remains pending payment so you can retry.';
     case 'SIMULATED_SUCCEEDED':
-      return 'The internal simulator recorded a successful synthetic payment. No real money was moved.';
+      return 'Payment confirmed.';
   }
 }
 
@@ -103,25 +103,25 @@ export function formatOrderTimestamp(isoTimestamp: string): string {
 export function formatPaymentMethodLabel(method: PaymentMethod): string {
   switch (method) {
     case 'SIMULATED_CARD':
-      return 'Demo Card';
+      return 'Card';
     case 'SIMULATED_UPI':
-      return 'Demo UPI';
+      return 'UPI';
     case 'SIMULATED_WALLET':
-      return 'Demo Wallet';
+      return 'Wallet';
   }
 }
 
 export function formatPaymentScenarioLabel(scenario: PaymentScenario): string {
   switch (scenario) {
     case 'APPROVE':
-      return 'Approve (Simulated Success)';
+      return 'Approve';
     case 'DECLINE':
-      return 'Decline (Simulated Failure)';
+      return 'Decline';
     case 'CANCEL':
-      return 'Cancel (Simulated Cancellation)';
+      return 'Cancel';
     case 'PROCESSING':
-      return 'Processing (Hold for Admin Resolver)';
+      return 'Processing';
     case 'TIMEOUT':
-      return 'Timeout (Simulated Timeout)';
+      return 'Timeout';
   }
 }

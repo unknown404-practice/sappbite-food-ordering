@@ -34,6 +34,25 @@ function getStatusPillClass(statusValue: OrderStatus | PaymentStatus): string {
   }
 }
 
+function formatPaymentStatusLabel(statusValue: PaymentStatus): string {
+  switch (statusValue) {
+    case 'NOT_STARTED':
+      return 'Not started';
+    case 'SIMULATED_PENDING':
+      return 'Pending';
+    case 'SIMULATED_PROCESSING':
+      return 'Processing';
+    case 'SIMULATED_SUCCEEDED':
+      return 'Paid';
+    case 'SIMULATED_FAILED':
+      return 'Failed';
+    case 'SIMULATED_CANCELLED':
+      return 'Cancelled';
+    case 'SIMULATED_TIMEOUT':
+      return 'Timed out';
+  }
+}
+
 export function OrdersPage() {
   const [items, setItems] = useState<OrderDto[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -199,7 +218,7 @@ export function OrdersPage() {
                     </td>
                     <td>
                       <span className={getStatusPillClass(order.paymentStatus)}>
-                        {order.paymentStatus}
+                        {formatPaymentStatusLabel(order.paymentStatus)}
                       </span>
                     </td>
                     <td>{new Date(order.createdAt).toLocaleString('en-IN')}</td>

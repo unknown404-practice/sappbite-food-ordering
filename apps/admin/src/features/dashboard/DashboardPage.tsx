@@ -107,9 +107,9 @@ export function DashboardPage() {
             <span className="stat-hint">{summary.pendingOrders} active in queue</span>
           </article>
           <article className="stat-card">
-            <span className="stat-label">Simulated Revenue</span>
+            <span className="stat-label">Total Revenue</span>
             <strong className="stat-value">{formatINR(summary.totalSimulatedRevenuePaise)}</strong>
-            <span className="stat-hint">Demo only — no real money moved</span>
+            <span className="stat-hint">Confirmed &amp; paid orders</span>
           </article>
           <article className="stat-card">
             <span className="stat-label">Active Customers</span>
