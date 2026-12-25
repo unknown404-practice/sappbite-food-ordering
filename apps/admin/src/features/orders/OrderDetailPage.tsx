@@ -2,10 +2,10 @@ import {
   formatINR,
   getAllowedAdminOrderTransitions,
   PAYMENT_RESOLVE_OUTCOMES,
-  SIMULATION_NOTICE,
   type OrderDto,
   type OrderPaymentHistoryData,
   type OrderStatus,
+  type PaymentMethod,
   type PaymentResolveOutcome,
   type PaymentStatus,
 } from '@sappbite/contracts';
@@ -28,6 +28,36 @@ function getStatusPillClass(statusValue: OrderStatus | PaymentStatus): string {
       return 'status-pill status-pill-sim';
     default:
       return 'status-pill';
+  }
+}
+
+function formatPaymentStatusLabel(statusValue: PaymentStatus): string {
+  switch (statusValue) {
+    case 'NOT_STARTED':
+      return 'Not started';
+    case 'SIMULATED_PENDING':
+      return 'Pending';
+    case 'SIMULATED_PROCESSING':
+      return 'Processing';
+    case 'SIMULATED_SUCCEEDED':
+      return 'Paid';
+    case 'SIMULATED_FAILED':
+      return 'Failed';
+    case 'SIMULATED_CANCELLED':
+      return 'Cancelled';
+    case 'SIMULATED_TIMEOUT':
+      return 'Timed out';
+  }
+}
+
+function formatPaymentMethodLabel(method: PaymentMethod): string {
+  switch (method) {
+    case 'SIMULATED_CARD':
+      return 'Card';
+    case 'SIMULATED_UPI':
+      return 'UPI';
+    case 'SIMULATED_WALLET':
+      return 'Wallet';
   }
 }
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -196,12 +226,12 @@ export function OrderDetailPage() {
       setResolveReason('');
       setActionSuccess({
         orderId: order.id,
-        message: `Resolved processing simulation (${result.attempt.attemptReference}) as ${result.attempt.status}.`,
+        message: `Resolved payment (${result.attempt.attemptReference}) as ${formatPaymentStatusLabel(result.attempt.status)}.`,
       });
     } catch (err: unknown) {
       setActionError({
         orderId: order.id,
-        message: err instanceof Error ? err.message : 'Unable to resolve processing simulation.',
+        message: err instanceof Error ? err.message : 'Unable to resolve payment.',
       });
     } finally {
       actionInFlightRef.current = false;
@@ -248,8 +278,7 @@ export function OrderDetailPage() {
 
           {order.orderStatus === 'PENDING_PAYMENT' ? (
             <p className="admin-subtitle">
-              Fulfillment cannot start while payment is pending. Only the internal payment simulator
-              can confirm this order after a successful synthetic payment.
+              Fulfillment cannot start until payment is completed and confirmed.
             </p>
           ) : null}
 
@@ -273,22 +302,15 @@ export function OrderDetailPage() {
         </div>
 
         <div className="card">
-          <h2>Synthetic Payment Visibility</h2>
-          <p className="sim-admin-disclosure" role="note">
-            <strong>{SIMULATION_NOTICE}</strong>
-          </p>
+          <h2>Payment Details</h2>
           <dl className="admin-kv-list">
             <div>
-              <dt>Payment Status (Simulated)</dt>
+              <dt>Payment Status</dt>
               <dd>
                 <span className={getStatusPillClass(order.paymentStatus)}>
-                  {order.paymentStatus}
+                  {formatPaymentStatusLabel(order.paymentStatus)}
                 </span>
               </dd>
-            </div>
-            <div>
-              <dt>Is Payment Simulated</dt>
-              <dd>{order.isPaymentSimulated ? 'true (SIMULATED)' : 'false'}</dd>
             </div>
             <div>
               <dt>Order Total</dt>
@@ -298,11 +320,9 @@ export function OrderDetailPage() {
 
           {processingAttempt && order.orderStatus === 'PENDING_PAYMENT' ? (
             <div className="sim-resolver-box">
-              <h3>Demo Simulator Resolver (SIMULATED_PROCESSING)</h3>
+              <h3>Payment Resolution</h3>
               <p className="admin-subtitle">
-                Simulation control only — resolves attempt{' '}
-                <strong>{processingAttempt.attemptReference}</strong> to a terminal synthetic
-                outcome.
+                Resolve processing payment <strong>{processingAttempt.attemptReference}</strong>.
               </p>
               <div className="sim-resolver-controls">
                 <label htmlFor="resolve-outcome">Outcome</label>
@@ -332,7 +352,7 @@ export function OrderDetailPage() {
                   disabled={busy}
                   onClick={() => void handleResolveProcessing()}
                 >
-                  Resolve Simulated Processing
+                  Resolve Processing Payment
                 </button>
               </div>
             </div>
@@ -404,19 +424,19 @@ export function OrderDetailPage() {
       </div>
 
       <div className="card">
-        <h2>Simulated Payment Attempts ({history?.attempts.length ?? 0})</h2>
+        <h2>Payment Attempts ({history?.attempts.length ?? 0})</h2>
         {!history || history.attempts.length === 0 ? (
-          <p className="admin-subtitle">No payment simulation attempts recorded yet.</p>
+          <p className="admin-subtitle">No payment attempts recorded yet.</p>
         ) : (
           <div className="table-wrap">
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Attempt Reference</th>
+                  <th>Reference</th>
                   <th>Method</th>
-                  <th>Scenario</th>
+                  <th>Outcome</th>
                   <th>Amount</th>
-                  <th>Status (Simulated)</th>
+                  <th>Status</th>
                   <th>Created</th>
                 </tr>
               </thead>
@@ -426,11 +446,13 @@ export function OrderDetailPage() {
                     <td>
                       <strong>{attempt.attemptReference}</strong>
                     </td>
-                    <td>{attempt.method}</td>
+                    <td>{formatPaymentMethodLabel(attempt.method)}</td>
                     <td>{attempt.scenario}</td>
                     <td>{formatINR(attempt.amountPaise)}</td>
                     <td>
-                      <span className="status-pill status-pill-sim">{attempt.status}</span>
+                      <span className={getStatusPillClass(attempt.status)}>
+                        {formatPaymentStatusLabel(attempt.status)}
+                      </span>
                     </td>
                     <td>{new Date(attempt.createdAt).toLocaleString('en-IN')}</td>
                   </tr>

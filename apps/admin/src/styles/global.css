@@ -912,29 +912,41 @@ textarea:focus-visible {
   margin-bottom: 1rem;
 }
 
+.order-admin-grid > .card {
+  min-width: 0;
+  overflow: hidden;
+}
+
 .admin-kv-list {
   display: grid;
   gap: 0.55rem;
   margin: 0.75rem 0 0;
+  min-width: 0;
 }
 
 .admin-kv-list div {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 0.75rem;
+  min-width: 0;
   border-bottom: 1px solid var(--border);
   padding-bottom: 0.4rem;
 }
 
 .admin-kv-list dt {
+  flex-shrink: 0;
   color: var(--text-muted);
   font-size: 0.875rem;
 }
 
 .admin-kv-list dd {
   margin: 0;
+  min-width: 0;
   font-weight: 500;
   text-align: right;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .admin-order-items {

@@ -230,7 +230,7 @@ export async function createOrderFromCart(
               toStatus: 'PENDING_PAYMENT',
               actorRole: 'customer',
               actorId: userObjectId,
-              reason: 'Order created awaiting simulated payment',
+              reason: 'Order created awaiting payment',
               changedAt: now,
             },
           ],

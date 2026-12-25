@@ -256,11 +256,11 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: new RegExp(`Simulated Payment for ${SAMPLE_ORDER.orderNumber}`, 'i'),
+        name: new RegExp(`Payment for ${SAMPLE_ORDER.orderNumber}`, 'i'),
       }),
     ).toBeInTheDocument();
     expect(capturedIdempotencyKey).not.toBeNull();
-    expect(screen.getByText(SIMULATION_NOTICE)).toBeInTheDocument();
+    expect(screen.queryByText(SIMULATION_NOTICE)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: /view order details/i }));
 
@@ -268,7 +268,7 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
       await screen.findByRole('heading', { name: SAMPLE_ORDER.orderNumber }),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/pending payment/i).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/simulation not started/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Not started$/i)).toBeInTheDocument();
     expect(
       screen.queryByText(/SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED/i),
     ).not.toBeInTheDocument();
@@ -336,7 +336,7 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
     );
 
     expect(await screen.findByText(cancelledAttemptOrder.orderNumber)).toBeInTheDocument();
-    expect(screen.getByText(/simulated: cancelled/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/^Cancelled$/i).length).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(screen.getByRole('link', { name: /view details/i }));
 
@@ -345,11 +345,7 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
         screen.getByRole('heading', { name: cancelledAttemptOrder.orderNumber }),
       ).toBeInTheDocument();
     });
-    expect(
-      screen.getByText(
-        /latest simulated payment attempt was cancelled.*preserved as pending payment/i,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/the latest payment attempt was cancelled\./i)).toBeInTheDocument();
   });
 
   it('refreshes cart state on CheckoutPage when server rejects with 409 FOOD_UNAVAILABLE', async () => {

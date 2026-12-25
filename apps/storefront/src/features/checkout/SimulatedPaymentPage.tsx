@@ -1,7 +1,6 @@
 import {
   PAYMENT_METHODS,
   PAYMENT_SCENARIOS,
-  SIMULATION_NOTICE,
   type OrderDto,
   type OrderPaymentHistoryData,
   type PaymentMethod,
@@ -191,14 +190,11 @@ export function SimulatedPaymentPage() {
       }
 
       if (result.attempt.status === 'SIMULATED_SUCCEEDED') {
-        showToast('Demo payment successful — no money was moved.', 'success');
+        showToast('Payment completed successfully.', 'success');
       } else if (result.attempt.status === 'SIMULATED_PROCESSING') {
-        showToast('Simulated payment is processing pending admin resolution.', 'info');
+        showToast('Payment is processing pending confirmation.', 'info');
       } else {
-        showToast(
-          `Simulated payment ended with ${formatPaymentStatusLabel(result.attempt.status)}.`,
-          'error',
-        );
+        showToast(`Payment status: ${formatPaymentStatusLabel(result.attempt.status)}.`, 'error');
       }
     } catch (err) {
       setSubmitError({
@@ -206,7 +202,7 @@ export function SimulatedPaymentPage() {
         message:
           err instanceof ApiClientError
             ? err.message
-            : 'Unable to run payment simulation right now. Please try again.',
+            : 'Unable to process payment right now. Please try again.',
       });
     } finally {
       submittingRef.current = false;
@@ -218,20 +214,12 @@ export function SimulatedPaymentPage() {
     <div className="page-stack">
       <div className="cart-page-header">
         <div>
-          <p className="eyebrow">Step 2 of 2 — Internal Payment Simulator</p>
-          <h1>Simulated Payment for {order.orderNumber}</h1>
+          <p className="eyebrow">Step 2 of 2 — Payment</p>
+          <h1>Payment for {order.orderNumber}</h1>
         </div>
         <Link className="btn btn-secondary btn-sm" to={`/orders/${order.id}`}>
           View order details
         </Link>
-      </div>
-
-      <div className="sim-disclosure-box" role="note" aria-label="Simulation disclosure">
-        <strong>{SIMULATION_NOTICE}</strong>
-        <p>
-          SappBite does not collect real card numbers, CVVs, UPI PINs, or bank credentials. This
-          screen exercises internal application state transitions only.
-        </p>
       </div>
 
       <div className="order-status-strip">
@@ -242,7 +230,7 @@ export function SimulatedPaymentPage() {
           </Badge>
         </div>
         <div className="order-status-pill-group">
-          <span className="order-status-label">Payment (Simulated):</span>
+          <span className="order-status-label">Payment:</span>
           <Badge variant={getPaymentStatusBadgeVariant(order.paymentStatus)}>
             {formatPaymentStatusLabel(order.paymentStatus)}
           </Badge>
@@ -257,11 +245,11 @@ export function SimulatedPaymentPage() {
               role="status"
               aria-live="polite"
             >
-              <h2>Demo payment successful — no money was moved</h2>
+              <h2>Payment successful</h2>
               <p>
                 Your order <strong>{order.orderNumber}</strong> is now{' '}
                 <strong>{formatOrderStatusLabel(order.orderStatus)}</strong>.
-                {latestAttempt ? ` Attempt reference: ${latestAttempt.attemptReference}.` : ''}
+                {latestAttempt ? ` Reference: ${latestAttempt.attemptReference}.` : ''}
               </p>
               <div className="sim-outcome-actions">
                 <Link className="btn btn-primary" to={`/orders/${order.id}`}>
@@ -279,9 +267,7 @@ export function SimulatedPaymentPage() {
               aria-live="polite"
             >
               <h2>Order cancelled</h2>
-              <p>
-                This order was cancelled and is no longer eligible for simulated payment attempts.
-              </p>
+              <p>This order was cancelled and is no longer eligible for payment.</p>
               <div className="sim-outcome-actions">
                 <Link className="btn btn-primary" to="/menu">
                   Browse menu
@@ -294,11 +280,10 @@ export function SimulatedPaymentPage() {
               role="status"
               aria-live="polite"
             >
-              <h2>Simulated payment is processing</h2>
+              <h2>Payment is processing</h2>
               <p>
-                Your order is not confirmed yet. Fulfillment remains paused until an administrator
-                resolves attempt <strong>{latestAttempt?.attemptReference ?? 'in progress'}</strong>{' '}
-                using the authorized simulator resolver.
+                Your order is not confirmed yet. Fulfillment remains paused until attempt{' '}
+                <strong>{latestAttempt?.attemptReference ?? 'in progress'}</strong> is resolved.
               </p>
               <div className="sim-outcome-actions">
                 <Button variant="secondary" onClick={reloadFromServer}>
@@ -328,7 +313,7 @@ export function SimulatedPaymentPage() {
 
               <form className="checkout-form-card" onSubmit={(e) => void handleSimulate(e)}>
                 <fieldset className="sim-fieldset">
-                  <legend>1. Choose synthetic payment method (no credentials required)</legend>
+                  <legend>1. Choose payment method</legend>
                   <div className="sim-option-grid">
                     {PAYMENT_METHODS.map((item) => (
                       <label
@@ -344,7 +329,11 @@ export function SimulatedPaymentPage() {
                         />
                         <span className="sim-option-title">{formatPaymentMethodLabel(item)}</span>
                         <span className="sim-option-hint">
-                          Visual demo option only — no card, PIN, or account credentials collected.
+                          {item === 'SIMULATED_CARD'
+                            ? 'Credit or debit card'
+                            : item === 'SIMULATED_UPI'
+                              ? 'Instant UPI transfer'
+                              : 'Digital wallet balance'}
                         </span>
                       </label>
                     ))}
@@ -352,11 +341,7 @@ export function SimulatedPaymentPage() {
                 </fieldset>
 
                 <fieldset className="sim-fieldset">
-                  <legend>2. Select demo simulator scenario</legend>
-                  <p className="sim-scenario-help">
-                    Selecting an outcome below only exercises application logic for demonstration
-                    and testing; it does not authorize a real payment.
-                  </p>
+                  <legend>2. Select payment outcome</legend>
                   <div className="sim-scenario-list">
                     {PAYMENT_SCENARIOS.map((item) => (
                       <label
@@ -383,7 +368,7 @@ export function SimulatedPaymentPage() {
                 ) : null}
 
                 <Button type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? 'Running simulation...' : 'Run simulated payment'}
+                  {isSubmitting ? 'Processing payment...' : 'Complete payment'}
                 </Button>
               </form>
             </>
@@ -391,14 +376,14 @@ export function SimulatedPaymentPage() {
 
           {history && history.attempts.length > 0 ? (
             <section className="order-section-card" aria-labelledby="sim-history-heading">
-              <h2 id="sim-history-heading">Persisted simulation attempts</h2>
+              <h2 id="sim-history-heading">Payment attempts</h2>
               <ul className="sim-attempts-list">
                 {history.attempts.map((attempt) => (
                   <li key={attempt.id} className="sim-attempt-row">
                     <div>
                       <strong>{attempt.attemptReference}</strong>
                       <p className="order-date">
-                        {formatPaymentMethodLabel(attempt.method)} · Scenario: {attempt.scenario} ·{' '}
+                        {formatPaymentMethodLabel(attempt.method)} ·{' '}
                         {formatOrderTimestamp(attempt.createdAt)}
                       </p>
                     </div>
