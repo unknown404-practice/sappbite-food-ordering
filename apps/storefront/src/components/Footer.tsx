@@ -13,13 +13,6 @@ export function Footer() {
           <Link to="/cart">Your Cart</Link>
           <Link to="/orders">Orders</Link>
         </nav>
-        <span className="footer-notice">
-          Internal synthetic payments only — no money moves. Photographs via{' '}
-          <a href="https://commons.wikimedia.org" target="_blank" rel="noreferrer">
-            Wikimedia Commons
-          </a>
-          .
-        </span>
       </div>
     </footer>
   );
