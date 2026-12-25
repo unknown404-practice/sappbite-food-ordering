@@ -113,17 +113,25 @@ export async function createPendingAttempt(input: {
   return created.toObject();
 }
 
+export async function deleteAttemptById(attemptId: Types.ObjectId): Promise<void> {
+  await PaymentAttemptModel.deleteOne({ _id: attemptId })
+    .exec()
+    .catch(() => undefined);
+}
+
 export async function transitionAttemptStatus(input: {
   attemptId: Types.ObjectId;
   fromStatus: PaymentStatus;
   toStatus: PaymentStatus;
   resolvedAt?: Date;
+  unsetResolvedAt?: boolean;
 }): Promise<PaymentAttemptDtoSource | null> {
   const update: Record<string, unknown> = {
     $set: {
       status: input.toStatus,
       ...(input.resolvedAt !== undefined ? { resolvedAt: input.resolvedAt } : {}),
     },
+    ...(input.unsetResolvedAt ? { $unset: { resolvedAt: 1 } } : {}),
   };
   return PaymentAttemptModel.findOneAndUpdate(
     { _id: input.attemptId, status: input.fromStatus },
@@ -171,7 +179,7 @@ export async function updateOrderAfterSimulation(input: {
   }
 
   return OrderModel.findOneAndUpdate(
-    { _id: input.orderId },
+    { _id: input.orderId, orderStatus: 'PENDING_PAYMENT' },
     {
       $set: {
         paymentStatus: input.paymentStatus,

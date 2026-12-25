@@ -9,7 +9,7 @@ import {
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Types } from 'mongoose';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connectDatabase, disconnectDatabase } from '../src/infrastructure/database.js';
 import {
@@ -459,5 +459,214 @@ describe('Payment Simulator & Admin Fulfillment (/api/v1/payments/simulations, /
     const parsed = paymentSimulationResponseSchema.parse(defaultUsed.body);
     expect(parsed.data.attempt.scenario).toBe('DECLINE');
     expect(parsed.data.attempt.status).toBe('SIMULATED_FAILED');
+  });
+
+  it('returns 503 PAYMENT_SIMULATOR_DISABLED on simulation and resolve when disabled', async () => {
+    const disabledApp = createApp({
+      environment: 'test',
+      authRateLimitMax: { register: 200, login: 200, refresh: 200, logout: 200 },
+      paymentSimulator: {
+        enabled: false,
+        allowScenarioSelection: false,
+        defaultScenario: 'APPROVE',
+      },
+    });
+
+    const order = await createPendingOrderForCustomer(customerAToken);
+
+    const simRes = await request(disabledApp)
+      .post('/api/v1/payments/simulations')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({
+        orderId: order.id,
+        method: 'SIMULATED_CARD',
+        idempotencyKey: 'sim_disabled_1',
+      });
+    expect(simRes.status).toBe(503);
+    expect((simRes.body as { error: { code: string } }).error.code).toBe(
+      'PAYMENT_SIMULATOR_DISABLED',
+    );
+
+    const resolveRes = await request(disabledApp)
+      .post(`/api/v1/admin/payment-simulations/${new Types.ObjectId().toString()}/resolve`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ outcome: 'APPROVE' });
+    expect(resolveRes.status).toBe(503);
+    expect((resolveRes.body as { error: { code: string } }).error.code).toBe(
+      'PAYMENT_SIMULATOR_DISABLED',
+    );
+  });
+
+  it('deduplicates concurrent simulations with same idempotencyKey and blocks concurrent different keys', async () => {
+    const order = await createPendingOrderForCustomer(customerAToken);
+
+    const [r1, r2] = await Promise.all([
+      request(app)
+        .post('/api/v1/payments/simulations')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({
+          orderId: order.id,
+          method: 'SIMULATED_CARD',
+          scenario: 'APPROVE',
+          idempotencyKey: 'sim_concurrent_same_1',
+        }),
+      request(app)
+        .post('/api/v1/payments/simulations')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({
+          orderId: order.id,
+          method: 'SIMULATED_CARD',
+          scenario: 'APPROVE',
+          idempotencyKey: 'sim_concurrent_same_1',
+        }),
+    ]);
+
+    expect([r1.status, r2.status].sort((a, b) => a - b)).toEqual([200, 201]);
+    const p1 = paymentSimulationResponseSchema.parse(r1.body);
+    const p2 = paymentSimulationResponseSchema.parse(r2.body);
+    expect(p1.data.attempt.id).toBe(p2.data.attempt.id);
+    expect(p1.data.order.orderStatus).toBe('CONFIRMED');
+    expect(p2.data.order.orderStatus).toBe('CONFIRMED');
+    expect(p1.data.events).toHaveLength(1);
+    expect(p2.data.events).toHaveLength(1);
+    expect(
+      await PaymentAttemptModel.countDocuments({ orderId: new Types.ObjectId(order.id) }),
+    ).toBe(1);
+
+    // Concurrent different idempotency keys on another order -> only one succeeds
+    const order2 = await createPendingOrderForCustomer(customerAToken);
+    const [d1, d2] = await Promise.all([
+      request(app)
+        .post('/api/v1/payments/simulations')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({
+          orderId: order2.id,
+          method: 'SIMULATED_UPI',
+          scenario: 'APPROVE',
+          idempotencyKey: 'sim_concurrent_diff_1',
+        }),
+      request(app)
+        .post('/api/v1/payments/simulations')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({
+          orderId: order2.id,
+          method: 'SIMULATED_UPI',
+          scenario: 'APPROVE',
+          idempotencyKey: 'sim_concurrent_diff_2',
+        }),
+    ]);
+
+    expect([d1.status, d2.status].sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(
+      await PaymentAttemptModel.countDocuments({ orderId: new Types.ObjectId(order2.id) }),
+    ).toBe(1);
+  });
+
+  it('prevents concurrent admin resolve and blocks cancelling an order in SIMULATED_PENDING state', async () => {
+    const order = await createPendingOrderForCustomer(customerAToken);
+
+    const procRes = await request(app)
+      .post('/api/v1/payments/simulations')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({
+        orderId: order.id,
+        method: 'SIMULATED_CARD',
+        scenario: 'PROCESSING',
+        idempotencyKey: 'sim_proc_concurrent_1',
+      });
+    expect(procRes.status).toBe(201);
+    const attemptId = paymentSimulationResponseSchema.parse(procRes.body).data.attempt.id;
+
+    const [resA, resB] = await Promise.all([
+      request(app)
+        .post(`/api/v1/admin/payment-simulations/${attemptId}/resolve`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ outcome: 'APPROVE' }),
+      request(app)
+        .post(`/api/v1/admin/payment-simulations/${attemptId}/resolve`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ outcome: 'DECLINE' }),
+    ]);
+
+    expect([resA.status, resB.status].sort((a, b) => a - b)).toEqual([200, 409]);
+    expect(
+      await PaymentSimulationEventModel.countDocuments({ orderId: new Types.ObjectId(order.id) }),
+    ).toBe(2);
+
+    // Order in SIMULATED_PENDING cannot be cancelled while simulation is in-flight
+    const order2 = await createPendingOrderForCustomer(customerAToken);
+    await OrderModel.updateOne(
+      { _id: new Types.ObjectId(order2.id) },
+      { $set: { paymentStatus: 'SIMULATED_PENDING' } },
+    );
+    const cancelRes = await request(app)
+      .patch(`/api/v1/admin/orders/${order2.id}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ orderStatus: 'CANCELLED' });
+    expect(cancelRes.status).toBe(409);
+    expect((cancelRes.body as { error: { code: string } }).error.code).toBe(
+      'PAYMENT_SIMULATION_IN_PROGRESS',
+    );
+  });
+
+  it('waits for in-flight SIMULATED_PENDING attempt to complete when duplicate idempotencyKey arrives mid-flight', async () => {
+    const order = await createPendingOrderForCustomer(customerAToken);
+
+    const eventSpy = vi
+      .spyOn(
+        PaymentSimulationEventModel.prototype as unknown as {
+          save: (
+            this: { save: (options?: unknown) => Promise<unknown> },
+            options?: unknown,
+          ) => Promise<unknown>;
+        },
+        'save',
+      )
+      .mockImplementationOnce(async function (
+        this: { save: (options?: unknown) => Promise<unknown> },
+        options,
+      ) {
+        eventSpy.mockRestore();
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        return this.save(options);
+      });
+
+    try {
+      const req1Promise = request(app)
+        .post('/api/v1/payments/simulations')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({
+          orderId: order.id,
+          method: 'SIMULATED_CARD',
+          scenario: 'APPROVE',
+          idempotencyKey: 'sim_inflight_wait_1',
+        });
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      const req2Promise = request(app)
+        .post('/api/v1/payments/simulations')
+        .set('Authorization', `Bearer ${customerAToken}`)
+        .send({
+          orderId: order.id,
+          method: 'SIMULATED_CARD',
+          scenario: 'APPROVE',
+          idempotencyKey: 'sim_inflight_wait_1',
+        });
+
+      const [r1, r2] = await Promise.all([req1Promise, req2Promise]);
+      expect([r1.status, r2.status].sort((a, b) => a - b)).toEqual([200, 201]);
+      const p1 = paymentSimulationResponseSchema.parse(r1.body);
+      const p2 = paymentSimulationResponseSchema.parse(r2.body);
+      expect(p1.data.attempt.id).toBe(p2.data.attempt.id);
+      expect(p1.data.attempt.status).toBe('SIMULATED_SUCCEEDED');
+      expect(p2.data.attempt.status).toBe('SIMULATED_SUCCEEDED');
+      expect(p1.data.order.orderStatus).toBe('CONFIRMED');
+      expect(p2.data.order.orderStatus).toBe('CONFIRMED');
+      expect(p1.data.events).toHaveLength(1);
+      expect(p2.data.events).toHaveLength(1);
+    } finally {
+      eventSpy.mockRestore();
+    }
   });
 });

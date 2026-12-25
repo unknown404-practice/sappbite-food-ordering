@@ -138,7 +138,12 @@ export function createPaymentSimulatorRouter(options: CreatePaymentSimulatorRout
         req.body,
         'Invalid payment simulation resolution request.',
       );
-      const data = await resolveProcessingSimulation(req.auth.userId, attemptId, body);
+      const data = await resolveProcessingSimulation(
+        req.auth.userId,
+        attemptId,
+        body,
+        simulatorConfig,
+      );
       const payload: ApiSuccessResponse<PaymentSimulationResultDto> = {
         success: true,
         data,
