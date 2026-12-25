@@ -6,6 +6,6 @@ export default defineConfig({
     globals: false,
     globalSetup: ['./tests/global-setup.ts'],
     hookTimeout: 180_000,
-    maxWorkers: 2,
+    maxWorkers: process.platform === 'win32' ? 1 : 2,
   },
 });
