@@ -76,6 +76,7 @@ export async function refreshAccessSession(): Promise<AuthSessionData | null> {
         credentials: 'include',
         headers: {
           Accept: 'application/json',
+          'X-SappBite-Portal': 'admin',
         },
       });
 
@@ -134,6 +135,7 @@ export async function apiRequest<TData>(
   const execute = async (): Promise<Response> => {
     const headers: Record<string, string> = {
       Accept: 'application/json',
+      'X-SappBite-Portal': 'admin',
     };
 
     if (body !== undefined && !isFormData) {

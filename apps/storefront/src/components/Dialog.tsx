@@ -1,4 +1,5 @@
 import { useEffect, useId, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface DialogProps {
   open: boolean;
@@ -30,7 +31,7 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
     return null;
   }
 
-  return (
+  const dialogMarkup = (
     <div
       className="dialog-backdrop"
       role="presentation"
@@ -59,4 +60,6 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialogMarkup, document.body) : dialogMarkup;
 }

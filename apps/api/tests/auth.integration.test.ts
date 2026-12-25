@@ -430,4 +430,34 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
     const denied = await request(devApp).get('/api/v1/health').set('Origin', 'http://evil.example');
     expect(denied.status).toBe(403);
   });
+
+  it('isolates storefront and admin refresh cookies via X-SappBite-Portal', async () => {
+    const adminRes = await request(app)
+      .post('/api/v1/auth/register')
+      .set('X-SappBite-Portal', 'storefront')
+      .send({
+        name: 'Storefront User',
+        email: 'portal-storefront@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(adminRes.status).toBe(201);
+    const sfCookies = adminRes.headers['set-cookie'];
+    expect(Array.isArray(sfCookies) ? sfCookies.join(';') : sfCookies).toContain(
+      'sappbite_refresh=',
+    );
+
+    const adminLoginRes = await request(app)
+      .post('/api/v1/auth/register')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Second Portal User',
+        email: 'portal-admin@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(adminLoginRes.status).toBe(201);
+    const admCookies = adminLoginRes.headers['set-cookie'];
+    expect(Array.isArray(admCookies) ? admCookies.join(';') : admCookies).toContain(
+      'sappbite_admin_refresh=',
+    );
+  });
 });

@@ -107,7 +107,13 @@ export function createApp(options: CreateAppOptions): Express {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Request-Id',
+        'Idempotency-Key',
+        'X-SappBite-Portal',
+      ],
     }),
   );
 
@@ -130,6 +136,7 @@ export function createApp(options: CreateAppOptions): Express {
     API_PREFIX,
     createAuthRouter({
       environment: options.environment,
+      ...(options.allowedOrigins?.[1] ? { adminOrigin: options.allowedOrigins[1] } : {}),
       tokenConfig: authConfig,
       ...(options.authRateLimitMax ? { rateLimitMax: options.authRateLimitMax } : {}),
     }),
