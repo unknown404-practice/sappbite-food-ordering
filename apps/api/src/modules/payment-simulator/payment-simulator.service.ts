@@ -380,6 +380,7 @@ export async function executePaymentSimulation(
   const updatedOrder = await updateOrderAfterSimulation({
     orderId: orderObjectId,
     attemptId: transitionedAttempt._id,
+    expectedPaymentStatus: 'SIMULATED_PENDING',
     paymentStatus: transition.nextStatus,
     confirmOrder: transition.confirmsOrder,
     actorRole: 'system',
@@ -517,6 +518,13 @@ export async function resolveProcessingSimulation(
       'Order is no longer in PENDING_PAYMENT state.',
     );
   }
+  if (order.paymentStatus !== 'SIMULATED_PROCESSING') {
+    throw new AppError(
+      409,
+      'ORDER_NOT_ELIGIBLE_FOR_PAYMENT',
+      'Order is no longer in SIMULATED_PROCESSING state.',
+    );
+  }
 
   const now = new Date();
   const transition = resolveScenarioTransition(input.outcome);
@@ -539,6 +547,7 @@ export async function resolveProcessingSimulation(
   const updatedOrder = await updateOrderAfterSimulation({
     orderId: attempt.orderId,
     attemptId: transitionedAttempt._id,
+    expectedPaymentStatus: 'SIMULATED_PROCESSING',
     paymentStatus: transition.nextStatus,
     confirmOrder: transition.confirmsOrder,
     actorRole: 'admin',

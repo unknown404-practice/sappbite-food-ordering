@@ -9,6 +9,7 @@ import {
 import { Router } from 'express';
 import { parseWithSchema } from '../../lib/validation.js';
 import { createRequireAuth, requireRole } from '../../middleware/auth.js';
+import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getRequestId } from '../../middleware/request-id.js';
 import type { AuthTokenConfig } from '../auth/tokens.js';
 import { createOrderFromCart, getCustomerOrderById, listCustomerOrders } from './orders.service.js';
@@ -20,10 +21,16 @@ export interface CreateOrdersRouterOptions {
 export function createOrdersRouter(options: CreateOrdersRouterOptions): Router {
   const router = Router();
   const requireAuth = createRequireAuth(options.authConfig);
+  const orderCreateLimiter = createRateLimiter({
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 120,
+    keyPrefix: 'orders:create',
+    keyGenerator: (req) => req.auth?.userId ?? req.ip ?? req.socket.remoteAddress ?? 'unknown',
+  });
 
   router.use('/orders', requireAuth, requireRole('customer'));
 
-  router.post('/orders', async (req, res) => {
+  router.post('/orders', orderCreateLimiter, async (req, res) => {
     const rawIdempotencyKey = req.header('Idempotency-Key');
     const idempotencyKey =
       rawIdempotencyKey !== undefined
@@ -55,6 +62,7 @@ export function createOrdersRouter(options: CreateOrdersRouterOptions): Router {
       orderListQuerySchema,
       req.query,
       'Invalid order list query parameters.',
+      'query',
     );
     const data = await listCustomerOrders(req.auth!.userId, query);
     const payload: ApiSuccessResponse<OrderListData> = {

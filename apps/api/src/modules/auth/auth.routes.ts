@@ -25,6 +25,15 @@ import type { AuthTokenConfig } from './tokens.js';
 export const REFRESH_COOKIE_NAME = 'sappbite_refresh';
 export const ADMIN_REFRESH_COOKIE_NAME = 'sappbite_admin_refresh';
 
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]'
+  );
+}
+
 function resolveRefreshCookieName(req: Request, adminOrigin?: string): string {
   const portalHeader = req.get('x-sappbite-portal')?.trim().toLowerCase();
   if (portalHeader === 'admin') {
@@ -38,7 +47,15 @@ function resolveRefreshCookieName(req: Request, adminOrigin?: string): string {
     try {
       const reqUrl = new URL(origin);
       const adminUrl = new URL(adminOrigin);
-      if (reqUrl.port && reqUrl.port === adminUrl.port) {
+      if (reqUrl.origin === adminUrl.origin) {
+        return ADMIN_REFRESH_COOKIE_NAME;
+      }
+      if (
+        isLoopbackHost(reqUrl.hostname) &&
+        isLoopbackHost(adminUrl.hostname) &&
+        reqUrl.protocol === adminUrl.protocol &&
+        reqUrl.port === adminUrl.port
+      ) {
         return ADMIN_REFRESH_COOKIE_NAME;
       }
     } catch {
@@ -145,6 +162,12 @@ export interface CreateAuthRouterOptions {
 export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   const router = Router();
   const requireAuth = createRequireAuth(options.tokenConfig);
+
+  router.use('/auth', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
 
   const registerLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,

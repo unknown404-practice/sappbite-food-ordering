@@ -426,12 +426,13 @@ export async function updateAdminOrderStatus(
   if (
     existing.orderStatus === 'PENDING_PAYMENT' &&
     input.orderStatus === 'CANCELLED' &&
-    existing.paymentStatus === 'SIMULATED_PENDING'
+    (existing.paymentStatus === 'SIMULATED_PENDING' ||
+      existing.paymentStatus === 'SIMULATED_PROCESSING')
   ) {
     throw new AppError(
       409,
       'PAYMENT_SIMULATION_IN_PROGRESS',
-      'Cannot cancel an order while a payment simulation is actively in progress.',
+      'Cannot cancel an order while a payment simulation is pending or processing.',
     );
   }
 

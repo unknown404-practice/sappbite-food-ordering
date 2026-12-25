@@ -145,6 +145,7 @@ export async function transitionAttemptStatus(input: {
 export async function updateOrderAfterSimulation(input: {
   orderId: Types.ObjectId;
   attemptId: Types.ObjectId;
+  expectedPaymentStatus?: PaymentStatus;
   paymentStatus: PaymentStatus;
   confirmOrder: boolean;
   actorRole: 'system' | 'admin';
@@ -152,9 +153,17 @@ export async function updateOrderAfterSimulation(input: {
   reason: string;
   changedAt: Date;
 }): Promise<OrderDtoSource | null> {
+  const filter: Record<string, unknown> = {
+    _id: input.orderId,
+    orderStatus: 'PENDING_PAYMENT',
+    ...(input.expectedPaymentStatus !== undefined
+      ? { paymentStatus: input.expectedPaymentStatus }
+      : {}),
+  };
+
   if (input.confirmOrder) {
     return OrderModel.findOneAndUpdate(
-      { _id: input.orderId, orderStatus: 'PENDING_PAYMENT' },
+      filter,
       {
         $set: {
           orderStatus: 'CONFIRMED',
@@ -179,7 +188,7 @@ export async function updateOrderAfterSimulation(input: {
   }
 
   return OrderModel.findOneAndUpdate(
-    { _id: input.orderId, orderStatus: 'PENDING_PAYMENT' },
+    filter,
     {
       $set: {
         paymentStatus: input.paymentStatus,

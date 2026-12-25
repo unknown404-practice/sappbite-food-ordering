@@ -37,8 +37,11 @@ function extractBearerToken(req: Request): string {
 }
 
 export function createRequireAuth(tokenConfig: AuthTokenConfig): RequestHandler {
-  return async (req, _res, next) => {
+  return async (req, res, next) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+
       const token = extractBearerToken(req);
       const claims = verifyAccessToken(token, tokenConfig);
 

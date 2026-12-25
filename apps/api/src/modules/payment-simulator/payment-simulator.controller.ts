@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { parseWithSchema } from '../../lib/validation.js';
 import { createRequireAuth, requireRole } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error-handler.js';
+import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getRequestId } from '../../middleware/request-id.js';
 import type { AuthTokenConfig } from '../auth/tokens.js';
 import {
@@ -38,28 +39,40 @@ export function createPaymentSimulatorRouter(options: CreatePaymentSimulatorRout
   const router = Router();
   const requireAuth = createRequireAuth(options.authConfig);
   const simulatorConfig = options.simulatorConfig ?? DEFAULT_PAYMENT_SIMULATOR_CONFIG;
-
-  router.post('/payments/simulations', requireAuth, requireRole('customer'), async (req, res) => {
-    if (!req.auth) {
-      throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
-    }
-    const body = parseWithSchema(
-      createPaymentSimulationRequestSchema,
-      req.body,
-      'Invalid payment simulation request.',
-    );
-    const { result, created } = await executePaymentSimulation(
-      req.auth.userId,
-      body,
-      simulatorConfig,
-    );
-    const payload: ApiSuccessResponse<PaymentSimulationResultDto> = {
-      success: true,
-      data: result,
-      meta: { requestId: getRequestId(res.locals) },
-    };
-    res.status(created ? 201 : 200).json(payload);
+  const simulationLimiter = createRateLimiter({
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 120,
+    keyPrefix: 'payments:simulate',
+    keyGenerator: (req) => req.auth?.userId ?? req.ip ?? req.socket.remoteAddress ?? 'unknown',
   });
+
+  router.post(
+    '/payments/simulations',
+    requireAuth,
+    requireRole('customer'),
+    simulationLimiter,
+    async (req, res) => {
+      if (!req.auth) {
+        throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
+      }
+      const body = parseWithSchema(
+        createPaymentSimulationRequestSchema,
+        req.body,
+        'Invalid payment simulation request.',
+      );
+      const { result, created } = await executePaymentSimulation(
+        req.auth.userId,
+        body,
+        simulatorConfig,
+      );
+      const payload: ApiSuccessResponse<PaymentSimulationResultDto> = {
+        success: true,
+        data: result,
+        meta: { requestId: getRequestId(res.locals) },
+      };
+      res.status(created ? 201 : 200).json(payload);
+    },
+  );
 
   router.get(
     '/payments/simulations/:attemptId',
