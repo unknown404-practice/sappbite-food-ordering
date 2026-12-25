@@ -1,4 +1,4 @@
-import type { OrderDto } from '@sappbite/contracts';
+import { formatOrderStatusReason, type OrderDto } from '@sappbite/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Badge } from '../../components/Badge';
@@ -242,7 +242,9 @@ export function OrderDetailPage() {
                     </Badge>
                     <span className="timeline-time">{formatOrderTimestamp(entry.changedAt)}</span>
                   </div>
-                  {entry.reason ? <p className="timeline-reason">{entry.reason}</p> : null}
+                  {entry.reason ? (
+                    <p className="timeline-reason">{formatOrderStatusReason(entry.reason)}</p>
+                  ) : null}
                 </li>
               ))}
             </ol>
