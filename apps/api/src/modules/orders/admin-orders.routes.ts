@@ -28,6 +28,7 @@ export function createAdminOrdersRouter(options: CreateAdminOrdersRouterOptions)
       adminOrderListQuerySchema,
       req.query,
       'Invalid admin order list query parameters.',
+      'query',
     );
     const data = await listAdminOrders(query);
     const payload: ApiSuccessResponse<OrderListData> = {

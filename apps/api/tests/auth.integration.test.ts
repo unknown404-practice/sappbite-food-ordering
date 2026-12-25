@@ -460,4 +460,36 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
       'sappbite_admin_refresh=',
     );
   });
+
+  it('sets no-store cache headers on auth/authenticated responses and matches exact admin origin for cookies', async () => {
+    const prodLikeApp = createApp({
+      environment: 'test',
+      allowedOrigins: ['https://shop.sappbite.test', 'https://admin.sappbite.test'],
+      authRateLimitMax: { register: 50, login: 50, refresh: 50, logout: 50 },
+    });
+
+    const regRes = await request(prodLikeApp)
+      .post('/api/v1/auth/register')
+      .set('Origin', 'https://admin.sappbite.test')
+      .send({
+        name: 'Origin Admin Cookie Test',
+        email: 'origin-admin@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(regRes.status).toBe(201);
+    expect(regRes.headers['cache-control']).toBe('no-store');
+    expect(regRes.headers['pragma']).toBe('no-cache');
+    const cookies = regRes.headers['set-cookie'];
+    expect(Array.isArray(cookies) ? cookies.join(';') : cookies).toContain(
+      'sappbite_admin_refresh=',
+    );
+
+    const parsed = authSessionResponseSchema.parse(regRes.body);
+    const meRes = await request(prodLikeApp)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${parsed.data.accessToken}`);
+    expect(meRes.status).toBe(200);
+    expect(meRes.headers['cache-control']).toBe('no-store');
+    expect(meRes.headers['pragma']).toBe('no-cache');
+  });
 });

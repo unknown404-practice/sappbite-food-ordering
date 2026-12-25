@@ -720,4 +720,46 @@ describe('Payment Simulator & Admin Fulfillment (/api/v1/payments/simulations, /
       createSpy.mockRestore();
     }
   });
+
+  it('blocks cancelling an order while payment is in SIMULATED_PROCESSING state', async () => {
+    const order = await createPendingOrderForCustomer(customerAToken);
+
+    const procRes = await request(app)
+      .post('/api/v1/payments/simulations')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({
+        orderId: order.id,
+        method: 'SIMULATED_CARD',
+        scenario: 'PROCESSING',
+        idempotencyKey: 'sim_proc_cancel_guard_1',
+      });
+    expect(procRes.status).toBe(201);
+    const attemptId = paymentSimulationResponseSchema.parse(procRes.body).data.attempt.id;
+
+    // Cancelling order directly while payment is SIMULATED_PROCESSING must be rejected
+    const cancelRes = await request(app)
+      .patch(`/api/v1/admin/orders/${order.id}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ orderStatus: 'CANCELLED' });
+    expect(cancelRes.status).toBe(409);
+    expect((cancelRes.body as { error: { code: string } }).error.code).toBe(
+      'PAYMENT_SIMULATION_IN_PROGRESS',
+    );
+
+    // Resolving processing attempt to CANCEL allows cancelling the order afterward
+    const resolveRes = await request(app)
+      .post(`/api/v1/admin/payment-simulations/${attemptId}/resolve`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ outcome: 'CANCEL' });
+    expect(resolveRes.status).toBe(200);
+
+    const cancelAfterResolve = await request(app)
+      .patch(`/api/v1/admin/orders/${order.id}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ orderStatus: 'CANCELLED' });
+    expect(cancelAfterResolve.status).toBe(200);
+    expect(orderDetailResponseSchema.parse(cancelAfterResolve.body).data.orderStatus).toBe(
+      'CANCELLED',
+    );
+  });
 });
