@@ -1,5 +1,6 @@
 import {
   formatINR,
+  formatOrderStatusReason,
   getAllowedAdminOrderTransitions,
   PAYMENT_RESOLVE_OUTCOMES,
   type OrderDto,
@@ -470,7 +471,9 @@ export function OrderDetailPage() {
             <li key={`${entry.toStatus}-${entry.changedAt}-${idx}`}>
               <strong>{entry.toStatus}</strong> · {entry.actorRole} ·{' '}
               {new Date(entry.changedAt).toLocaleString('en-IN')}
-              {entry.reason ? <p className="admin-subtitle">{entry.reason}</p> : null}
+              {entry.reason ? (
+                <p className="admin-subtitle">{formatOrderStatusReason(entry.reason)}</p>
+              ) : null}
             </li>
           ))}
         </ul>

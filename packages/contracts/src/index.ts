@@ -962,3 +962,16 @@ export type OrderPaymentHistoryData = z.infer<typeof orderPaymentHistoryDataSche
 export const paymentSimulationResponseSchema = apiSuccessSchema(paymentSimulationResultDtoSchema);
 export const paymentAttemptResponseSchema = apiSuccessSchema(paymentAttemptDtoSchema);
 export const orderPaymentHistoryResponseSchema = apiSuccessSchema(orderPaymentHistoryDataSchema);
+
+/** Normalizes order status history reasons (including legacy persisted entries) for clean UI display. */
+export function formatOrderStatusReason(reason: string): string {
+  const cleaned = reason
+    .replace(/\s*[—–-]\s*no real money(?: was)? moved\.?/gi, '')
+    .replace(/\b(?:simulated|synthetic|simulation|demo)\s+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!cleaned) {
+    return 'Status updated';
+  }
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}

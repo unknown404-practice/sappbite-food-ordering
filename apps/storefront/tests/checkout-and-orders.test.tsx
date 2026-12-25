@@ -272,7 +272,7 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
     expect(
       screen.queryByText(/SIMULATION ONLY — NO REAL PAYMENT IS PROCESSED/i),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/order created awaiting simulated payment/i)).toBeInTheDocument();
+    expect(screen.getByText(/order created awaiting payment/i)).toBeInTheDocument();
     expect(screen.getByText(/42 MG Road, Indiranagar/i)).toBeInTheDocument();
   });
 

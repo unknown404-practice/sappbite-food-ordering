@@ -19,6 +19,7 @@ import {
   foodListQuerySchema,
   foodListResponseSchema,
   formatINR,
+  formatOrderStatusReason,
   healthResponseSchema,
   idempotencyKeySchema,
   internationalPhoneSchema,
@@ -649,5 +650,19 @@ describe('@sappbite/contracts', () => {
     ).toBe(true);
     expect(adminOrderListQuerySchema.safeParse({ dateFrom: '2026-02-30' }).success).toBe(false);
     expect(adminOrderListQuerySchema.safeParse({ dateTo: '2026-99-99' }).success).toBe(false);
+  });
+
+  it('normalizes legacy simulation/synthetic timeline reasons for UI display', () => {
+    expect(formatOrderStatusReason('Order created awaiting simulated payment')).toBe(
+      'Order created awaiting payment',
+    );
+    expect(
+      formatOrderStatusReason(
+        'Simulated payment succeeded (SIM-20261225-07EF729DA2) — no real money moved',
+      ),
+    ).toBe('Payment succeeded (SIM-20261225-07EF729DA2)');
+    expect(formatOrderStatusReason('Admin updated order status from READY to DELIVERED')).toBe(
+      'Admin updated order status from READY to DELIVERED',
+    );
   });
 });
