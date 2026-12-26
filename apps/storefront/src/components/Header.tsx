@@ -3,6 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/auth-context';
 import { useCart } from '../features/cart/cart-context';
 import { ADMIN_CONSOLE_URL } from '../lib/env';
+import { SappBiteMark } from './SappBiteMark';
 
 export function Header() {
   const { status, user, logout } = useAuth();
@@ -16,6 +17,7 @@ export function Header() {
       <div className="header-inner">
         <div className="header-brand-row">
           <Link className="brand" to="/" onClick={closeMenu}>
+            <SappBiteMark size={30} />
             <span className="brand-mark">SappBite</span>
             <span className="brand-sub">Kitchen &amp; Table</span>
           </Link>
