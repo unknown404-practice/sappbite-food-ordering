@@ -318,6 +318,22 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
       );
     }
 
+    const { origin: requestOrigin } = getRequestOriginOrRefererOrigin(req);
+    if (
+      requestOrigin &&
+      options.storefrontOrigin &&
+      options.adminOrigin &&
+      options.storefrontOrigin !== options.adminOrigin &&
+      matchesPortalOrigin(requestOrigin, options.storefrontOrigin) &&
+      !matchesPortalOrigin(requestOrigin, options.adminOrigin)
+    ) {
+      throw new AppError(
+        403,
+        'PORTAL_ORIGIN_MISMATCH',
+        'Admin registration is not permitted from the storefront origin.',
+      );
+    }
+
     const cookieName = resolveRefreshCookieName(req, portalOptions);
     const input = parseWithSchema(
       adminRegisterRequestSchema,
@@ -409,6 +425,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
       res.status(200).json(payload);
     } catch (error) {
       clearRefreshCookie(res, cookieName, options.environment);
+      res.setHeader('Clear-Site-Data', '"cookies", "storage"');
       throw error;
     }
   });
@@ -420,6 +437,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     const data = await logoutUserSession(refreshToken, options.tokenConfig);
 
     clearRefreshCookie(res, cookieName, options.environment);
+    res.setHeader('Clear-Site-Data', '"cookies", "storage"');
 
     const payload: ApiSuccessResponse<LogoutData> = {
       success: true,
