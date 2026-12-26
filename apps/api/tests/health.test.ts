@@ -1,3 +1,4 @@
+import { Writable } from 'node:stream';
 import { apiErrorResponseSchema, healthResponseSchema } from '@sappbite/contracts';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
@@ -333,5 +334,47 @@ describe('API health and middleware', () => {
     if (readyParsed.success) {
       expect(readyParsed.data.error.code).toBe('SERVICE_UNAVAILABLE');
     }
+  });
+
+  it('redacts customer PII and auth secrets in Pino logger output', () => {
+    const chunks: string[] = [];
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        chunks.push(String(chunk));
+        callback();
+      },
+    });
+    const logger = createLogger('info', destination);
+    logger.info(
+      {
+        email: 'customer@example.com',
+        phone: '+919876543210',
+        deliveryAddress: { addressLine1: '123 Secret Lane' },
+        passwordHash: '$argon2id$secret',
+        refreshTokenHash: 'abcdef123456',
+        data: {
+          user: {
+            email: 'nested-customer@example.com',
+            phone: '+919811112222',
+            passwordHash: '$argon2id$nestedsecret',
+          },
+          session: {
+            refreshTokenHash: 'nested-refresh-hash',
+          },
+        },
+      },
+      'Audit redaction check',
+    );
+    const output = chunks.join('');
+    expect(output).not.toContain('customer@example.com');
+    expect(output).not.toContain('nested-customer@example.com');
+    expect(output).not.toContain('+919876543210');
+    expect(output).not.toContain('+919811112222');
+    expect(output).not.toContain('123 Secret Lane');
+    expect(output).not.toContain('$argon2id$secret');
+    expect(output).not.toContain('$argon2id$nestedsecret');
+    expect(output).not.toContain('abcdef123456');
+    expect(output).not.toContain('nested-refresh-hash');
+    expect(output).toContain('[REDACTED]');
   });
 });

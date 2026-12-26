@@ -39,13 +39,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const effectEpoch = sessionEpochRef.current;
 
     void refreshAccessSession()
-      .then((session) => {
+      .then(async (session) => {
         if (!active || sessionEpochRef.current !== effectEpoch) return;
         if (session && session.user.role === 'customer') {
           setUser(session.user);
           setStatus('authenticated');
         } else {
-          setAccessToken(null);
+          if (session) {
+            await clearSessionOnServer();
+          } else {
+            setAccessToken(null);
+          }
+          if (!active || sessionEpochRef.current !== effectEpoch) return;
           setUser(null);
           setStatus('unauthenticated');
         }
@@ -60,7 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [clearSessionOnServer]);
 
   const login = useCallback(
     async (input: LoginRequest): Promise<UserDto> => {

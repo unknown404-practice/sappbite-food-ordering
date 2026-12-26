@@ -11,18 +11,11 @@ import {
   type UpdateFoodRequest,
 } from '@sappbite/contracts';
 import { Types } from 'mongoose';
-import { escapeRegex } from '../../lib/validation.js';
+import { escapeRegex, isMongoDuplicateKeyError } from '../../lib/validation.js';
 import { AppError } from '../../middleware/error-handler.js';
 import { toFoodDto } from '../../models/food.model.js';
 import { FoodModel, OrderModel, UserModel } from '../../models/index.js';
 import { removeUploadedFoodImageIfExists } from '../uploads/uploads.service.js';
-
-function isMongoDuplicateKeyError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-  return (error as { code?: unknown }).code === 11000;
-}
 
 async function cleanupOrphanedImage(
   uploadDir: string | undefined,

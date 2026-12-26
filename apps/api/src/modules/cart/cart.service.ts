@@ -9,21 +9,13 @@ import {
   type UpdateCartItemRequest,
 } from '@sappbite/contracts';
 import { Types } from 'mongoose';
+import { isMongoDuplicateKeyError } from '../../lib/validation.js';
 import { AppError } from '../../middleware/error-handler.js';
 import { CartModel, type CartItemDocument, type HydratedCart } from '../../models/cart.model.js';
 import { FoodModel, type FoodDtoSource } from '../../models/food.model.js';
 import { calculateCartPricing } from '../orders/pricing.service.js';
 
 const MAX_CONCURRENCY_RETRIES = 5;
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
 
 function isVersionError(error: unknown): boolean {
   return (
@@ -42,7 +34,7 @@ async function withCartConcurrencyRetry<T>(operation: () => Promise<T>): Promise
     } catch (error) {
       attempt += 1;
       if (
-        (isDuplicateKeyError(error) || isVersionError(error)) &&
+        (isMongoDuplicateKeyError(error) || isVersionError(error)) &&
         attempt < MAX_CONCURRENCY_RETRIES
       ) {
         continue;

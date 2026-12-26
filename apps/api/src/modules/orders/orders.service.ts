@@ -10,20 +10,11 @@ import {
   type UpdateAdminOrderStatusRequest,
 } from '@sappbite/contracts';
 import { Types } from 'mongoose';
-import { escapeRegex } from '../../lib/validation.js';
+import { escapeRegex, isMongoDuplicateKeyError } from '../../lib/validation.js';
 import { AppError } from '../../middleware/error-handler.js';
 import { CartModel, OrderModel } from '../../models/index.js';
 import { toOrderDto, type DeliveryAddressSnapshot } from '../../models/order.model.js';
 import { calculateAuthoritativeOrderPricing } from './pricing.service.js';
-
-function isMongoDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
 
 function generateOrderNumber(now = new Date()): string {
   const yyyy = now.getUTCFullYear();
@@ -298,7 +289,7 @@ export async function listCustomerOrders(
   const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / query.pageSize);
 
   return {
-    items: docs.map(toOrderDto),
+    items: docs.map((doc) => toOrderDto(doc)),
     pagination: {
       page: query.page,
       pageSize: query.pageSize,
@@ -373,7 +364,7 @@ export async function listAdminOrders(query: AdminOrderListQuery): Promise<Order
   const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / query.pageSize);
 
   return {
-    items: docs.map(toOrderDto),
+    items: docs.map((doc) => toOrderDto(doc, { includeAdminActorId: true })),
     pagination: {
       page: query.page,
       pageSize: query.pageSize,
@@ -395,7 +386,7 @@ export async function getAdminOrderById(orderId: string): Promise<OrderDto> {
     throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.');
   }
 
-  return toOrderDto(order);
+  return toOrderDto(order, { includeAdminActorId: true });
 }
 
 export async function updateAdminOrderStatus(
@@ -471,5 +462,5 @@ export async function updateAdminOrderStatus(
     );
   }
 
-  return toOrderDto(updated);
+  return toOrderDto(updated, { includeAdminActorId: true });
 }

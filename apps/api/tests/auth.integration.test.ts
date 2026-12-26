@@ -601,4 +601,99 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
     expect(second.headers['retry-after']).toBeDefined();
     expect(apiErrorResponseSchema.parse(second.body).error.code).toBe('RATE_LIMIT_EXCEEDED');
   });
+
+  it('blocks cross-portal X-SappBite-Portal mismatches and untrusted Referer CSRF on cookie auth routes', async () => {
+    const prodLikeApp = createApp({
+      environment: 'test',
+      allowedOrigins: ['https://shop.sappbite.test', 'https://admin.sappbite.test'],
+      authRateLimitMax: { register: 50, login: 50, refresh: 50, logout: 50 },
+    });
+
+    // Storefront origin claiming admin portal -> 403 PORTAL_ORIGIN_MISMATCH
+    const sfAsAdmin = await request(prodLikeApp)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', 'https://shop.sappbite.test')
+      .set('X-SappBite-Portal', 'admin');
+    expect(sfAsAdmin.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(sfAsAdmin.body).error.code).toBe('PORTAL_ORIGIN_MISMATCH');
+
+    // Admin origin claiming storefront portal -> 403 PORTAL_ORIGIN_MISMATCH
+    const adminAsSf = await request(prodLikeApp)
+      .post('/api/v1/auth/logout')
+      .set('Origin', 'https://admin.sappbite.test')
+      .set('X-SappBite-Portal', 'storefront');
+    expect(adminAsSf.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(adminAsSf.body).error.code).toBe('PORTAL_ORIGIN_MISMATCH');
+
+    // Untrusted Referer without Origin on /auth/refresh & /auth/logout -> 403 CSRF_ORIGIN_DENIED
+    const badRefererRefresh = await request(prodLikeApp)
+      .post('/api/v1/auth/refresh')
+      .set('Referer', 'https://evil.example/csrf.html');
+    expect(badRefererRefresh.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(badRefererRefresh.body).error.code).toBe(
+      'CSRF_ORIGIN_DENIED',
+    );
+
+    const badRefererLogout = await request(prodLikeApp)
+      .post('/api/v1/auth/logout')
+      .set('Referer', 'not-a-valid-url');
+    expect(badRefererLogout.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(badRefererLogout.body).error.code).toBe(
+      'CSRF_ORIGIN_DENIED',
+    );
+
+    // Trusted Referer without Origin is allowed on /auth/logout
+    const trustedRefererLogout = await request(prodLikeApp)
+      .post('/api/v1/auth/logout')
+      .set('Referer', 'https://shop.sappbite.test/account');
+    expect(trustedRefererLogout.status).toBe(200);
+
+    // PORTAL_ORIGIN_MISMATCH on /auth/register, /auth/admin/register, and /auth/login rejects before creating users/sessions
+    const userCountBefore = await UserModel.countDocuments({});
+    const sessionCountBefore = await SessionModel.countDocuments({});
+
+    const badRegPortal = await request(prodLikeApp)
+      .post('/api/v1/auth/register')
+      .set('Origin', 'https://admin.sappbite.test')
+      .set('X-SappBite-Portal', 'storefront')
+      .send({
+        name: 'Mismatch Customer',
+        email: 'mismatch-cust@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(badRegPortal.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(badRegPortal.body).error.code).toBe(
+      'PORTAL_ORIGIN_MISMATCH',
+    );
+
+    const badAdminRegPortal = await request(prodLikeApp)
+      .post('/api/v1/auth/admin/register')
+      .set('Origin', 'https://shop.sappbite.test')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Mismatch Admin',
+        email: 'mismatch-admin@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(badAdminRegPortal.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(badAdminRegPortal.body).error.code).toBe(
+      'PORTAL_ORIGIN_MISMATCH',
+    );
+
+    const badLoginPortal = await request(prodLikeApp)
+      .post('/api/v1/auth/login')
+      .set('Origin', 'https://shop.sappbite.test')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        email: 'origin-admin@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(badLoginPortal.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(badLoginPortal.body).error.code).toBe(
+      'PORTAL_ORIGIN_MISMATCH',
+    );
+
+    expect(await UserModel.countDocuments({})).toBe(userCountBefore);
+    expect(await SessionModel.countDocuments({})).toBe(sessionCountBefore);
+  });
 });

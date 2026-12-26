@@ -10,6 +10,7 @@ import {
 } from '@sappbite/contracts';
 import { Router, type CookieOptions, type Request, type Response } from 'express';
 import { parseWithSchema } from '../../lib/validation.js';
+import { AppError } from '../../middleware/error-handler.js';
 import { createRequireAuth, getAuthContext } from '../../middleware/auth.js';
 import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getRequestId } from '../../middleware/request-id.js';
@@ -36,33 +37,106 @@ function isLoopbackHost(hostname: string): boolean {
   );
 }
 
-function resolveRefreshCookieName(req: Request, adminOrigin?: string): string {
+function matchesPortalOrigin(candidateOrigin: string, targetOrigin: string): boolean {
+  try {
+    const reqUrl = new URL(candidateOrigin);
+    const targetUrl = new URL(targetOrigin);
+    if (reqUrl.origin === targetUrl.origin) {
+      return true;
+    }
+    return (
+      isLoopbackHost(reqUrl.hostname) &&
+      isLoopbackHost(targetUrl.hostname) &&
+      reqUrl.protocol === targetUrl.protocol &&
+      reqUrl.port === targetUrl.port
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getRequestOriginOrRefererOrigin(req: Request): {
+  origin?: string;
+  invalidReferer?: boolean;
+} {
+  const originHeader = req.get('origin')?.trim();
+  if (originHeader) {
+    return { origin: originHeader };
+  }
+  const refererHeader = req.get('referer')?.trim();
+  if (!refererHeader) {
+    return {};
+  }
+  try {
+    const parsed = new URL(refererHeader);
+    if (parsed.origin === 'null' || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+      return { invalidReferer: true };
+    }
+    return { origin: parsed.origin };
+  } catch {
+    return { invalidReferer: true };
+  }
+}
+
+function assertCookieCsrfOrigin(req: Request, allowedOrigins?: ReadonlySet<string>): void {
+  if (req.get('origin')?.trim()) {
+    // CORS middleware already validates Origin against allowedOrigins.
+    return;
+  }
+  const { origin, invalidReferer } = getRequestOriginOrRefererOrigin(req);
+  if (invalidReferer) {
+    throw new AppError(403, 'CSRF_ORIGIN_DENIED', 'Cross-origin request denied.');
+  }
+  if (origin && allowedOrigins && !allowedOrigins.has(origin)) {
+    throw new AppError(403, 'CSRF_ORIGIN_DENIED', 'Cross-origin request denied.');
+  }
+}
+
+interface PortalCookieResolutionOptions {
+  storefrontOrigin?: string;
+  adminOrigin?: string;
+}
+
+function resolveRefreshCookieName(req: Request, options: PortalCookieResolutionOptions): string {
   const portalHeader = req.get('x-sappbite-portal')?.trim().toLowerCase();
+  const { origin: requestOrigin } = getRequestOriginOrRefererOrigin(req);
+
+  if (
+    requestOrigin &&
+    options.storefrontOrigin &&
+    options.adminOrigin &&
+    options.storefrontOrigin !== options.adminOrigin
+  ) {
+    const isAdminOrigin = matchesPortalOrigin(requestOrigin, options.adminOrigin);
+    const isStorefrontOrigin = matchesPortalOrigin(requestOrigin, options.storefrontOrigin);
+    if (portalHeader === 'admin' && isStorefrontOrigin && !isAdminOrigin) {
+      throw new AppError(
+        403,
+        'PORTAL_ORIGIN_MISMATCH',
+        'Portal header does not match request origin.',
+      );
+    }
+    if (portalHeader === 'storefront' && isAdminOrigin && !isStorefrontOrigin) {
+      throw new AppError(
+        403,
+        'PORTAL_ORIGIN_MISMATCH',
+        'Portal header does not match request origin.',
+      );
+    }
+  }
+
   if (portalHeader === 'admin') {
     return ADMIN_REFRESH_COOKIE_NAME;
   }
   if (portalHeader === 'storefront') {
     return REFRESH_COOKIE_NAME;
   }
-  const origin = req.get('origin')?.trim();
-  if (origin && adminOrigin) {
-    try {
-      const reqUrl = new URL(origin);
-      const adminUrl = new URL(adminOrigin);
-      if (reqUrl.origin === adminUrl.origin) {
-        return ADMIN_REFRESH_COOKIE_NAME;
-      }
-      if (
-        isLoopbackHost(reqUrl.hostname) &&
-        isLoopbackHost(adminUrl.hostname) &&
-        reqUrl.protocol === adminUrl.protocol &&
-        reqUrl.port === adminUrl.port
-      ) {
-        return ADMIN_REFRESH_COOKIE_NAME;
-      }
-    } catch {
-      // Fall back to default storefront refresh cookie.
-    }
+  if (
+    requestOrigin &&
+    options.adminOrigin &&
+    matchesPortalOrigin(requestOrigin, options.adminOrigin)
+  ) {
+    return ADMIN_REFRESH_COOKIE_NAME;
   }
   return REFRESH_COOKIE_NAME;
 }
@@ -92,8 +166,7 @@ function parseCookieHeader(cookieHeader: string | undefined): Record<string, str
   return parsed;
 }
 
-function getRefreshCookie(req: Request, adminOrigin?: string): string | undefined {
-  const cookieName = resolveRefreshCookieName(req, adminOrigin);
+function getRefreshCookie(req: Request, cookieName: string): string | undefined {
   const token = parseCookieHeader(req.headers.cookie)[cookieName];
   if (!token || token.length > 512) {
     return undefined;
@@ -118,25 +191,21 @@ function getRefreshCookieOptions(
 }
 
 function setRefreshCookie(
-  req: Request,
   res: Response,
+  cookieName: string,
   token: string,
   expiresAt: Date,
   environment: 'development' | 'test' | 'production',
-  adminOrigin?: string,
 ): void {
   const maxAgeMs = Math.max(0, expiresAt.getTime() - Date.now());
-  const cookieName = resolveRefreshCookieName(req, adminOrigin);
   res.cookie(cookieName, token, getRefreshCookieOptions(environment, maxAgeMs));
 }
 
 function clearRefreshCookie(
-  req: Request,
   res: Response,
+  cookieName: string,
   environment: 'development' | 'test' | 'production',
-  adminOrigin?: string,
 ): void {
-  const cookieName = resolveRefreshCookieName(req, adminOrigin);
   res.clearCookie(cookieName, getRefreshCookieOptions(environment));
 }
 
@@ -151,7 +220,9 @@ function getClientMetadata(req: Request): SessionClientMetadata {
 
 export interface CreateAuthRouterOptions {
   environment: 'development' | 'test' | 'production';
+  storefrontOrigin?: string;
   adminOrigin?: string;
+  allowedOrigins?: ReadonlySet<string>;
   tokenConfig: AuthTokenConfig;
   rateLimitMax?: {
     register?: number;
@@ -164,6 +235,10 @@ export interface CreateAuthRouterOptions {
 export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   const router = Router();
   const requireAuth = createRequireAuth(options.tokenConfig);
+  const portalOptions: PortalCookieResolutionOptions = {
+    ...(options.storefrontOrigin ? { storefrontOrigin: options.storefrontOrigin } : {}),
+    ...(options.adminOrigin ? { adminOrigin: options.adminOrigin } : {}),
+  };
 
   router.use('/auth', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -202,6 +277,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/register', registerLimiter, async (req, res) => {
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
     const input = parseWithSchema(
       registerRequestSchema,
       req.body,
@@ -210,12 +286,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     const result = await registerCustomer(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(
-      req,
       res,
+      cookieName,
       result.refreshToken,
       result.refreshExpiresAt,
       options.environment,
-      options.adminOrigin,
     );
 
     const payload: ApiSuccessResponse<AuthSessionData> = {
@@ -232,6 +307,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/admin/register', adminRegisterLimiter, async (req, res) => {
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
     const input = parseWithSchema(
       adminRegisterRequestSchema,
       req.body,
@@ -240,12 +316,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     const result = await registerAdmin(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(
-      req,
       res,
+      cookieName,
       result.refreshToken,
       result.refreshExpiresAt,
       options.environment,
-      options.adminOrigin,
     );
 
     const payload: ApiSuccessResponse<AuthSessionData> = {
@@ -262,6 +337,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/login', loginLimiter, async (req, res) => {
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
     const input = parseWithSchema(
       loginRequestSchema,
       req.body,
@@ -270,12 +346,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     const result = await loginUser(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(
-      req,
       res,
+      cookieName,
       result.refreshToken,
       result.refreshExpiresAt,
       options.environment,
-      options.adminOrigin,
     );
 
     const payload: ApiSuccessResponse<AuthSessionData> = {
@@ -292,7 +367,9 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/refresh', refreshLimiter, async (req, res) => {
-    const refreshToken = getRefreshCookie(req, options.adminOrigin);
+    assertCookieCsrfOrigin(req, options.allowedOrigins);
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
+    const refreshToken = getRefreshCookie(req, cookieName);
     try {
       const result = await refreshUserSession(
         refreshToken,
@@ -301,12 +378,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
       );
 
       setRefreshCookie(
-        req,
         res,
+        cookieName,
         result.refreshToken,
         result.refreshExpiresAt,
         options.environment,
-        options.adminOrigin,
       );
 
       const payload: ApiSuccessResponse<AuthSessionData> = {
@@ -321,16 +397,18 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
 
       res.status(200).json(payload);
     } catch (error) {
-      clearRefreshCookie(req, res, options.environment, options.adminOrigin);
+      clearRefreshCookie(res, cookieName, options.environment);
       throw error;
     }
   });
 
   router.post('/auth/logout', logoutLimiter, async (req, res) => {
-    const refreshToken = getRefreshCookie(req, options.adminOrigin);
+    assertCookieCsrfOrigin(req, options.allowedOrigins);
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
+    const refreshToken = getRefreshCookie(req, cookieName);
     const data = await logoutUserSession(refreshToken, options.tokenConfig);
 
-    clearRefreshCookie(req, res, options.environment, options.adminOrigin);
+    clearRefreshCookie(res, cookieName, options.environment);
 
     const payload: ApiSuccessResponse<LogoutData> = {
       success: true,
