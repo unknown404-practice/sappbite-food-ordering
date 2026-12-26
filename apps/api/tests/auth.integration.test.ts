@@ -647,5 +647,53 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
       .post('/api/v1/auth/logout')
       .set('Referer', 'https://shop.sappbite.test/account');
     expect(trustedRefererLogout.status).toBe(200);
+
+    // PORTAL_ORIGIN_MISMATCH on /auth/register, /auth/admin/register, and /auth/login rejects before creating users/sessions
+    const userCountBefore = await UserModel.countDocuments({});
+    const sessionCountBefore = await SessionModel.countDocuments({});
+
+    const badRegPortal = await request(prodLikeApp)
+      .post('/api/v1/auth/register')
+      .set('Origin', 'https://admin.sappbite.test')
+      .set('X-SappBite-Portal', 'storefront')
+      .send({
+        name: 'Mismatch Customer',
+        email: 'mismatch-cust@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(badRegPortal.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(badRegPortal.body).error.code).toBe(
+      'PORTAL_ORIGIN_MISMATCH',
+    );
+
+    const badAdminRegPortal = await request(prodLikeApp)
+      .post('/api/v1/auth/admin/register')
+      .set('Origin', 'https://shop.sappbite.test')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Mismatch Admin',
+        email: 'mismatch-admin@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(badAdminRegPortal.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(badAdminRegPortal.body).error.code).toBe(
+      'PORTAL_ORIGIN_MISMATCH',
+    );
+
+    const badLoginPortal = await request(prodLikeApp)
+      .post('/api/v1/auth/login')
+      .set('Origin', 'https://shop.sappbite.test')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        email: 'origin-admin@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(badLoginPortal.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(badLoginPortal.body).error.code).toBe(
+      'PORTAL_ORIGIN_MISMATCH',
+    );
+
+    expect(await UserModel.countDocuments({})).toBe(userCountBefore);
+    expect(await SessionModel.countDocuments({})).toBe(sessionCountBefore);
   });
 });

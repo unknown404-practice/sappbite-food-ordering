@@ -166,11 +166,7 @@ function parseCookieHeader(cookieHeader: string | undefined): Record<string, str
   return parsed;
 }
 
-function getRefreshCookie(
-  req: Request,
-  portalOptions: PortalCookieResolutionOptions,
-): string | undefined {
-  const cookieName = resolveRefreshCookieName(req, portalOptions);
+function getRefreshCookie(req: Request, cookieName: string): string | undefined {
   const token = parseCookieHeader(req.headers.cookie)[cookieName];
   if (!token || token.length > 512) {
     return undefined;
@@ -195,25 +191,21 @@ function getRefreshCookieOptions(
 }
 
 function setRefreshCookie(
-  req: Request,
   res: Response,
+  cookieName: string,
   token: string,
   expiresAt: Date,
   environment: 'development' | 'test' | 'production',
-  portalOptions: PortalCookieResolutionOptions,
 ): void {
   const maxAgeMs = Math.max(0, expiresAt.getTime() - Date.now());
-  const cookieName = resolveRefreshCookieName(req, portalOptions);
   res.cookie(cookieName, token, getRefreshCookieOptions(environment, maxAgeMs));
 }
 
 function clearRefreshCookie(
-  req: Request,
   res: Response,
+  cookieName: string,
   environment: 'development' | 'test' | 'production',
-  portalOptions: PortalCookieResolutionOptions,
 ): void {
-  const cookieName = resolveRefreshCookieName(req, portalOptions);
   res.clearCookie(cookieName, getRefreshCookieOptions(environment));
 }
 
@@ -285,6 +277,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/register', registerLimiter, async (req, res) => {
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
     const input = parseWithSchema(
       registerRequestSchema,
       req.body,
@@ -293,12 +286,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     const result = await registerCustomer(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(
-      req,
       res,
+      cookieName,
       result.refreshToken,
       result.refreshExpiresAt,
       options.environment,
-      portalOptions,
     );
 
     const payload: ApiSuccessResponse<AuthSessionData> = {
@@ -315,6 +307,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/admin/register', adminRegisterLimiter, async (req, res) => {
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
     const input = parseWithSchema(
       adminRegisterRequestSchema,
       req.body,
@@ -323,12 +316,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     const result = await registerAdmin(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(
-      req,
       res,
+      cookieName,
       result.refreshToken,
       result.refreshExpiresAt,
       options.environment,
-      portalOptions,
     );
 
     const payload: ApiSuccessResponse<AuthSessionData> = {
@@ -345,6 +337,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/login', loginLimiter, async (req, res) => {
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
     const input = parseWithSchema(
       loginRequestSchema,
       req.body,
@@ -353,12 +346,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     const result = await loginUser(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(
-      req,
       res,
+      cookieName,
       result.refreshToken,
       result.refreshExpiresAt,
       options.environment,
-      portalOptions,
     );
 
     const payload: ApiSuccessResponse<AuthSessionData> = {
@@ -376,7 +368,8 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
 
   router.post('/auth/refresh', refreshLimiter, async (req, res) => {
     assertCookieCsrfOrigin(req, options.allowedOrigins);
-    const refreshToken = getRefreshCookie(req, portalOptions);
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
+    const refreshToken = getRefreshCookie(req, cookieName);
     try {
       const result = await refreshUserSession(
         refreshToken,
@@ -385,12 +378,11 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
       );
 
       setRefreshCookie(
-        req,
         res,
+        cookieName,
         result.refreshToken,
         result.refreshExpiresAt,
         options.environment,
-        portalOptions,
       );
 
       const payload: ApiSuccessResponse<AuthSessionData> = {
@@ -405,17 +397,18 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
 
       res.status(200).json(payload);
     } catch (error) {
-      clearRefreshCookie(req, res, options.environment, portalOptions);
+      clearRefreshCookie(res, cookieName, options.environment);
       throw error;
     }
   });
 
   router.post('/auth/logout', logoutLimiter, async (req, res) => {
     assertCookieCsrfOrigin(req, options.allowedOrigins);
-    const refreshToken = getRefreshCookie(req, portalOptions);
+    const cookieName = resolveRefreshCookieName(req, portalOptions);
+    const refreshToken = getRefreshCookie(req, cookieName);
     const data = await logoutUserSession(refreshToken, options.tokenConfig);
 
-    clearRefreshCookie(req, res, options.environment, portalOptions);
+    clearRefreshCookie(res, cookieName, options.environment);
 
     const payload: ApiSuccessResponse<LogoutData> = {
       success: true,
