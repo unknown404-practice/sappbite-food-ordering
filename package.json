@@ -23,6 +23,7 @@
     "format": "node scripts/bin.mjs prettier --write .",
     "format:check": "node scripts/bin.mjs prettier --check .",
     "test": "npm run build -w @sappbite/contracts && npm run test --workspaces",
+    "test:e2e": "npm run build -w @sappbite/contracts && npm run build -w @sappbite/api && node e2e/run-e2e.mjs",
     "seed": "npm run build -w @sappbite/contracts && npm run seed -w @sappbite/api",
     "seed:admin": "npm run build -w @sappbite/contracts && npm run seed:admin -w @sappbite/api",
     "seed:reset": "npm run build -w @sappbite/contracts && npm run seed:reset -w @sappbite/api"

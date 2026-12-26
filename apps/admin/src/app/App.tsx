@@ -1,15 +1,35 @@
+import { lazy, Suspense } from 'react';
 import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminAuthProvider } from '../features/auth/AuthContext';
 import { useAdminAuth } from '../features/auth/auth-context';
 import { LoginPage } from '../features/auth/LoginPage';
-import { RegisterPage } from '../features/auth/RegisterPage';
 import { RequireAdmin } from '../features/auth/RequireAdmin';
-import { DashboardPage } from '../features/dashboard/DashboardPage';
-import { FoodsPage } from '../features/foods/FoodsPage';
-import { OrderDetailPage } from '../features/orders/OrderDetailPage';
-import { OrdersPage } from '../features/orders/OrdersPage';
 import { STOREFRONT_URL } from '../lib/env';
 import { SappBiteMark } from '../components/SappBiteMark';
+
+const RegisterPage = lazy(() =>
+  import('../features/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })),
+);
+const DashboardPage = lazy(() =>
+  import('../features/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const FoodsPage = lazy(() =>
+  import('../features/foods/FoodsPage').then((m) => ({ default: m.FoodsPage })),
+);
+const OrdersPage = lazy(() =>
+  import('../features/orders/OrdersPage').then((m) => ({ default: m.OrdersPage })),
+);
+const OrderDetailPage = lazy(() =>
+  import('../features/orders/OrderDetailPage').then((m) => ({ default: m.OrderDetailPage })),
+);
+
+function AdminRouteFallback() {
+  return (
+    <section className="card" role="status" aria-live="polite">
+      <p>Loading view…</p>
+    </section>
+  );
+}
 
 function NotFoundPage() {
   return (
@@ -29,6 +49,9 @@ function AdminShell() {
 
   return (
     <div className="admin-shell">
+      <a className="skip-link" href="#admin-main-content">
+        Skip to main content
+      </a>
       <header className="admin-header">
         <div className="admin-header-inner">
           <div className="admin-brand-group">
@@ -87,45 +110,47 @@ function AdminShell() {
         </div>
       </header>
 
-      <main className="admin-main">
-        <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route
-            path="/dashboard"
-            element={
-              <RequireAdmin>
-                <DashboardPage />
-              </RequireAdmin>
-            }
-          />
-          <Route
-            path="/foods"
-            element={
-              <RequireAdmin>
-                <FoodsPage />
-              </RequireAdmin>
-            }
-          />
-          <Route
-            path="/orders"
-            element={
-              <RequireAdmin>
-                <OrdersPage />
-              </RequireAdmin>
-            }
-          />
-          <Route
-            path="/orders/:orderId"
-            element={
-              <RequireAdmin>
-                <OrderDetailPage />
-              </RequireAdmin>
-            }
-          />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+      <main id="admin-main-content" className="admin-main" tabIndex={-1}>
+        <Suspense fallback={<AdminRouteFallback />}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route
+              path="/dashboard"
+              element={
+                <RequireAdmin>
+                  <DashboardPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="/foods"
+              element={
+                <RequireAdmin>
+                  <FoodsPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="/orders"
+              element={
+                <RequireAdmin>
+                  <OrdersPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="/orders/:orderId"
+              element={
+                <RequireAdmin>
+                  <OrderDetailPage />
+                </RequireAdmin>
+              }
+            />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
       </main>
 
       <footer className="admin-footer">SappBite Admin Console</footer>

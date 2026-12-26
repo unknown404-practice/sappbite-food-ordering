@@ -1,0 +1,31 @@
+# Day 9 Security Audit (`TASK-9.4`)
+
+**Date:** 2026-12-26  
+**Scope:** `@sappbite/contracts`, `@sappbite/api`, `@sappbite/storefront`, `@sappbite/admin`, Docker/Nginx configs, and CI configuration.
+
+## Findings & Remediations
+
+### 1. Self-Service Admin Registration in Production (`FIXED`)
+
+- **Issue:** `POST /api/v1/auth/admin/register` previously allowed unauthenticated creation of `role: 'admin'` accounts regardless of `NODE_ENV`. While useful for local development and testing, leaving self-service admin registration open in `production` is a privilege-escalation risk.
+- **Fix:** Updated `createAuthRouter` in `apps/api/src/modules/auth/auth.routes.ts` to disable `/auth/admin/register` when `environment === 'production'` (unless explicitly overridden via `allowAdminSelfRegistration`), returning `403 ADMIN_REGISTRATION_DISABLED`.
+- **Verification:** Added integration test in `apps/api/tests/auth.integration.test.ts` verifying `403 ADMIN_REGISTRATION_DISABLED` and zero user creation in `production` mode.
+
+## Control-by-Control Review
+
+| Control Area                           | Verification & Status                                                                                                                                                                                                                                          | Evidence                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Password hashing & enumeration         | **PASS** — Node 24 native Argon2id (`m=19456, t=2, p=1`), generic `401` on invalid email/password, `passwordHash` stripped in `toJSON` and DTOs                                                                                                                | `apps/api/src/modules/auth/password.ts`, `auth.unit.test.ts`, `auth.integration.test.ts`                  |
+| JWT & refresh rotation                 | **PASS** — HS256 explicit header check, `iss`/`aud`/`iat`/`exp`/`jti` validation, 30s clock skew bound, HMAC-SHA256 refresh token hashing + reuse detection                                                                                                    | `apps/api/src/modules/auth/tokens.ts`, `auth.service.ts`, `auth.integration.test.ts`                      |
+| Cookies, CORS, CSRF & origin isolation | **PASS** — Portal-scoped `HttpOnly; SameSite=Lax` cookies (`sappbite_refresh` vs `sappbite_admin_refresh`), `Secure` in production, `X-SappBite-Portal` origin cross-check, untrusted `Referer` rejection on cookie routes                                     | `apps/api/src/app.ts`, `auth.routes.ts`, `auth.integration.test.ts`                                       |
+| Rate limiting                          | **PASS** — Sliding/bucketed rate limits with `Retry-After` on `/auth/*`, `/admin/uploads/food-image` (keyed by authenticated admin `userId`), and `/orders`                                                                                                    | `apps/api/src/middleware/rate-limit.ts`, `auth.integration.test.ts`, `admin-foods.integration.test.ts`    |
+| RBAC, IDOR/BOLA & mass assignment      | **PASS** — `requireAuth` + `requireRole`, `assertResourceOwnership` on customer orders/payments, Zod `.strict()` schemas rejecting `role`, `pricePaise`, `totalPaise`, `orderStatus`, `paymentStatus`                                                          | `apps/api/src/middleware/auth.ts`, `orders.integration.test.ts`, `payment-simulator.integration.test.ts`  |
+| NoSQL injection & pagination bounds    | **PASS** — Zod query schemas, `escapeRegex()` for search, `Types.ObjectId.isValid()` checks, bounded `pageSize` (max 50)                                                                                                                                       | `apps/api/src/modules/foods/foods.service.ts`, `apps/api/src/lib/validation.ts`                           |
+| Upload security                        | **PASS** — Multer 5 MB limit, magic-byte signature verification, Sharp `limitInputPixels` + `animated: false` + WebP re-encoding, UUID keys, `lstat` symlink check, `X-Content-Type-Options: nosniff` + `Content-Security-Policy: default-src 'none'; sandbox` | `apps/api/src/modules/uploads/uploads.service.ts`, `uploads.routes.ts`, `admin-foods.integration.test.ts` |
+| Synthetic payment integrity            | **PASS** — Zero external payment SDKs/webhooks/credentials, atomic order claim (`SIMULATED_PENDING`), `Idempotency-Key` + request hash conflict (`409`), `SIMULATED_PROCESSING` admin-only resolver, fulfillment blocked until `SIMULATED_SUCCEEDED`           | `apps/api/src/modules/payment-simulator/`, `payment-simulator.integration.test.ts`, `e2e/run-e2e.mjs`     |
+| Secret leakage & error handling        | **PASS** — No tokens in `localStorage`/`sessionStorage`, `*_FILE` Docker secret support, `AppError` envelope without stack traces in production                                                                                                                | `apps/api/src/middleware/error-handler.ts`, `apps/api/src/config/env.ts`                                  |
+| Security headers & log redaction       | **PASS** — `helmet()`, `x-powered-by` disabled, `Cache-Control: no-store` on auth routes, Pino PII/secret redaction                                                                                                                                            | `apps/api/src/app.ts`, `apps/api/src/infrastructure/logger.ts`                                            |
+
+## Known Limitations / Exceptions
+
+- **`npm audit --omit=dev`:** Blocked in this environment with `403 Forbidden` from `https://registry.npmjs.org/-/npm/v1/security/advisories/bulk` due to outbound registry policy. Must be run in an unrestricted network or GitHub Dependabot/CI environment before release.

@@ -1,6 +1,9 @@
 import type { FoodDto } from '@sappbite/contracts';
 import { useEffect, useRef } from 'react';
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export interface ConfirmArchiveDialogProps {
   food: FoodDto | null;
   submitting: boolean;
@@ -16,17 +19,54 @@ export function ConfirmArchiveDialog({
   onCancel,
   onConfirm,
 }: ConfirmArchiveDialogProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!food) {
       return;
     }
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cancelBtnRef.current?.focus();
+
+    return () => {
+      previousFocusRef.current?.focus();
+    };
+  }, [food]);
+
+  useEffect(() => {
+    if (!food) {
+      return;
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !submitting) {
         onCancel();
+        return;
+      }
+
+      if (event.key === 'Tab' && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        );
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (!first || !last) {
+          return;
+        }
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -40,10 +80,12 @@ export function ConfirmArchiveDialog({
   return (
     <div className="modal-backdrop" role="presentation">
       <div
+        ref={panelRef}
         className="modal-panel modal-panel-sm"
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-archive-title"
+        tabIndex={-1}
       >
         <h2 id="confirm-archive-title">Remove or archive food item</h2>
         <p className="modal-desc">

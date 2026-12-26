@@ -217,14 +217,23 @@ Date: `2026-12-26` (branch: `feat/day-08-docker-runtime`)
 
 ## Day 9 — Full regression, security, accessibility, and performance audit
 
-| Task ID    | Description                                               | Status    | Evidence / Notes |
-| ---------- | --------------------------------------------------------- | --------- | ---------------- |
-| `TASK-9.1` | Test pyramid across unit, integration, component, and E2E | `PENDING` |                  |
-| `TASK-9.2` | Critical customer E2E workflow (Playwright)               | `PENDING` |                  |
-| `TASK-9.3` | Critical admin E2E workflow (Playwright)                  | `PENDING` |                  |
-| `TASK-9.4` | Security review                                           | `PENDING` |                  |
-| `TASK-9.5` | Accessibility and responsive audit                        | `PENDING` |                  |
-| `TASK-9.6` | Performance and reliability audit                         | `PENDING` |                  |
+| Task ID    | Description                                               | Status     | Evidence / Notes                                                                                                                                                               |
+| ---------- | --------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TASK-9.1` | Test pyramid across unit, integration, component, and E2E | `COMPLETE` | Contracts/API/Storefront/Admin Vitest suites + Playwright Chromium E2E runner (`e2e/run-e2e.mjs`, `npm run test:e2e`) backed by `mongodb-memory-server` `8.0.4`                |
+| `TASK-9.2` | Critical customer E2E workflow (Playwright)               | `COMPLETE` | Verified storefront browse/filter/search, register, 2+ cart items + reload persistence, checkout, `DECLINE`/`CANCEL`/`TIMEOUT`/`APPROVE`/`PROCESSING` & reload lock            |
+| `TASK-9.3` | Critical admin E2E workflow (Playwright)                  | `COMPLETE` | Verified admin login, PNG->WebP food create + availability toggle, `PROCESSING` resolver, `CONFIRMED -> DELIVERED` transitions, customer timeline, RBAC denials                |
+| `TASK-9.4` | Security review                                           | `COMPLETE` | Gated `/auth/admin/register` in `production` (`403 ADMIN_REGISTRATION_DISABLED`) + integration test; documented full review in `docs/testing/DAY_9_SECURITY_AUDIT.md`          |
+| `TASK-9.5` | Accessibility and responsive audit                        | `COMPLETE` | Added dialog focus traps & restoration, skip-to-content links, `:focus-visible` coverage; verified 0 overflow at `375px`, `768px`, `1280px` in Playwright                      |
+| `TASK-9.6` | Performance and reliability audit                         | `COMPLETE` | Added route-level `React.lazy` + `Suspense` code splitting in Storefront & Admin; documented bundle/index/image audit in `docs/testing/DAY_9_ACCESSIBILITY_AND_PERFORMANCE.md` |
+
+### Day 9 Verification Evidence
+
+Date: `2026-12-26` (branch: `feat/day-09-regression-audit`)
+
+- **`format:check`, `lint`, `typecheck`, `test`, `build`:** All passed cleanly after Day 9 changes.
+- **`npm run test:e2e` (Playwright Chromium):** Passed end-to-end (`TASK-9.2`, `TASK-9.3`, and `TASK-9.5` responsive/keyboard checks) against live Express API, Storefront, Admin, and `mongodb-memory-server` `8.0.4`.
+- **Testing & audit docs:** Saved [DAY_9_SECURITY_AUDIT.md](testing/DAY_9_SECURITY_AUDIT.md) and [DAY_9_ACCESSIBILITY_AND_PERFORMANCE.md](testing/DAY_9_ACCESSIBILITY_AND_PERFORMANCE.md).
+- **Known limitation:** `npm audit --omit=dev` returned `403 Forbidden` from the npm advisory endpoint due to environment network policy; documented in `DAY_9_SECURITY_AUDIT.md`.
 
 ## Day 10 — Release hardening, GitHub excellence, documentation, and final demo
 

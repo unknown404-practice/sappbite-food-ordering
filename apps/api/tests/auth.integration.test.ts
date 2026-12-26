@@ -696,4 +696,35 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
     expect(await UserModel.countDocuments({})).toBe(userCountBefore);
     expect(await SessionModel.countDocuments({})).toBe(sessionCountBefore);
   });
+
+  it('disables self-service /auth/admin/register in production by default', async () => {
+    const prodApp = createApp({
+      environment: 'production',
+      allowedOrigins: ['https://shop.sappbite.test', 'https://admin.sappbite.test'],
+      auth: {
+        accessSecret: 'prod-test-access-secret-min-32-characters',
+        issuer: 'sappbite-api',
+        audience: 'sappbite-clients',
+        accessTtlSeconds: 900,
+        refreshSecret: 'prod-test-refresh-secret-min-32-characters',
+        refreshTtlDays: 7,
+      },
+    });
+
+    const res = await request(prodApp)
+      .post('/api/v1/auth/admin/register')
+      .set('Origin', 'https://admin.sappbite.test')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Blocked Prod Admin',
+        email: 'blocked-prod-admin@example.com',
+        password: 'StrongPassword123',
+      });
+
+    expect(res.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(res.body).error.code).toBe('ADMIN_REGISTRATION_DISABLED');
+    expect(
+      await UserModel.exists({ emailNormalized: 'blocked-prod-admin@example.com' }),
+    ).toBeNull();
+  });
 });
