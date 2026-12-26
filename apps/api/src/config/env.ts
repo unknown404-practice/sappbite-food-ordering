@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -185,20 +185,39 @@ export function bootstrapDotenv(): void {
   }
 }
 
+function resolveSecretValue(source: NodeJS.ProcessEnv, key: string): string | undefined {
+  const directValue = source[key];
+  if (directValue !== undefined && directValue.trim().length > 0) {
+    return directValue;
+  }
+
+  const fileVarKey = `${key}_FILE`;
+  const filePath = source[fileVarKey]?.trim();
+  if (!filePath) {
+    return directValue;
+  }
+
+  try {
+    return readFileSync(filePath, 'utf8').replace(/[\r\n]+$/, '');
+  } catch {
+    throw new Error(`Invalid API environment configuration: ${fileVarKey} could not be read.`);
+  }
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): RuntimeEnv {
   const result = envSchema.safeParse({
     NODE_ENV: source['NODE_ENV'],
     API_HOST: source['API_HOST'],
     API_PORT: source['API_PORT'],
-    MONGODB_URI: source['MONGODB_URI'],
-    JWT_ACCESS_SECRET: source['JWT_ACCESS_SECRET'],
+    MONGODB_URI: resolveSecretValue(source, 'MONGODB_URI'),
+    JWT_ACCESS_SECRET: resolveSecretValue(source, 'JWT_ACCESS_SECRET'),
     JWT_ISSUER: source['JWT_ISSUER'],
     JWT_AUDIENCE: source['JWT_AUDIENCE'],
     JWT_ACCESS_TTL_SECONDS: source['JWT_ACCESS_TTL_SECONDS'],
-    REFRESH_TOKEN_SECRET: source['REFRESH_TOKEN_SECRET'],
+    REFRESH_TOKEN_SECRET: resolveSecretValue(source, 'REFRESH_TOKEN_SECRET'),
     REFRESH_TOKEN_TTL_DAYS: source['REFRESH_TOKEN_TTL_DAYS'],
     SEED_ADMIN_EMAIL: source['SEED_ADMIN_EMAIL'],
-    SEED_ADMIN_PASSWORD: source['SEED_ADMIN_PASSWORD'],
+    SEED_ADMIN_PASSWORD: resolveSecretValue(source, 'SEED_ADMIN_PASSWORD'),
     STOREFRONT_ORIGIN: source['STOREFRONT_ORIGIN'],
     ADMIN_ORIGIN: source['ADMIN_ORIGIN'],
     UPLOAD_DIR: source['UPLOAD_DIR'],

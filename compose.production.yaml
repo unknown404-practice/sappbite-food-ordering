@@ -1,0 +1,48 @@
+services:
+  mongo:
+    ports: !reset []
+    restart: always
+
+  api:
+    restart: always
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NODE_ENV: production
+      PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: 'false'
+      JWT_ACCESS_SECRET: ''
+      REFRESH_TOKEN_SECRET: ''
+      JWT_ACCESS_SECRET_FILE: /run/secrets/jwt_access_secret
+      REFRESH_TOKEN_SECRET_FILE: /run/secrets/refresh_token_secret
+    secrets:
+      - jwt_access_secret
+      - refresh_token_secret
+
+  storefront:
+    restart: always
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+
+  admin:
+    restart: always
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  jwt_access_secret:
+    file: ./secrets/jwt_access_secret.txt
+  refresh_token_secret:
+    file: ./secrets/refresh_token_secret.txt
