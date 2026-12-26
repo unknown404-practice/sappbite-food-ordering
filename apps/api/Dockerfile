@@ -11,6 +11,7 @@ COPY apps/admin/package.json ./apps/admin/
 
 RUN npm ci --ignore-scripts
 
+COPY scripts/bin.mjs ./scripts/bin.mjs
 COPY packages/contracts ./packages/contracts
 COPY apps/api ./apps/api
 
