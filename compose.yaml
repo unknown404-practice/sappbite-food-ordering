@@ -1,0 +1,103 @@
+services:
+  mongo:
+    image: mongo:8.0.4
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:27017:27017'
+    volumes:
+      - sappbite_mongo_data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - '4001:4001'
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      API_HOST: 0.0.0.0
+      API_PORT: 4001
+      MONGODB_URI: mongodb://mongo:27017/sappbite_dev
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
+      JWT_ISSUER: ${JWT_ISSUER:-sappbite-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-sappbite-clients}
+      JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-900}
+      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:-}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
+      STOREFRONT_ORIGIN: ${STOREFRONT_ORIGIN:-http://localhost:5174}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://localhost:5175}
+      UPLOAD_DIR: /app/apps/api/uploads
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
+      PAYMENT_SIMULATOR_ENABLED: 'true'
+      PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: ${PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION:-true}
+      PAYMENT_SIMULATOR_DEFAULT_SCENARIO: ${PAYMENT_SIMULATOR_DEFAULT_SCENARIO:-APPROVE}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+    volumes:
+      - sappbite_uploads:/app/apps/api/uploads
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4001/api/v1/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  storefront:
+    build:
+      context: .
+      dockerfile: apps/storefront/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:4001/api/v1}
+        VITE_ADMIN_URL: ${VITE_ADMIN_URL:-http://localhost:5175}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '5174:8080'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/healthz']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  admin:
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:4001/api/v1}
+        VITE_STOREFRONT_URL: ${VITE_STOREFRONT_URL:-http://localhost:5174}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '5175:8080'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/healthz']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  sappbite_mongo_data:
+  sappbite_uploads:

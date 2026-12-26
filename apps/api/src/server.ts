@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { bootstrapDotenv, loadEnv, resolveUploadDir } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './infrastructure/database.js';
 import { createLogger } from './infrastructure/logger.js';
+import { ensureModelIndexes } from './models/index.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -59,6 +60,12 @@ async function start(): Promise<void> {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 
   await connectDatabase(env.MONGODB_URI, { logger });
+  if (shuttingDown) {
+    return;
+  }
+
+  await ensureModelIndexes();
+  logger.info('Database indexes verified.');
   if (shuttingDown) {
     return;
   }

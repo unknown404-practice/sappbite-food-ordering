@@ -129,3 +129,16 @@
   3. Restrict order confirmation (`PENDING_PAYMENT -> CONFIRMED`) exclusively to the simulator service upon `SIMULATED_SUCCEEDED`. Admin fulfillment transitions (`PATCH /api/v1/admin/orders/:orderId/status`) share `getAllowedAdminOrderTransitions` from `@sappbite/contracts` and block fulfillment while `paymentStatus !== 'SIMULATED_SUCCEEDED'`.
   4. Provide an explicit admin-only resolver (`POST /api/v1/admin/payment-simulations/:attemptId/resolve`) solely for attempts in `SIMULATED_PROCESSING`, and place the simulation-only disclosure cleanly inside the dedicated `SimulatedPaymentPage` (`/orders/:orderId/payment`) and admin payment visibility panels.
 - **Consequences:** All payment states are server-authoritative, idempotent, and reload-safe across standalone MongoDB and replica sets, with zero external payment calls or credential collection.
+
+## ADR-016: Multi-Stage Non-Root Docker Images, Compose Overrides, and `*_FILE` Secrets
+
+- **Date:** 2026-12-26
+- **Status:** Accepted
+- **Context:** Day 8 requires reproducible containerized execution across `mongo`, `api`, `storefront`, and `admin` without leaking `.env` secrets, bundling devDependencies, running containers as root, or breaking SPA deep links and persistent uploads/data.
+- **Decision:**
+  1. Pin base images explicitly (`node:24.15.0-bookworm-slim` for API/build stages to match `.nvmrc` and support `sharp` prebuilt glibc binaries; `nginxinc/nginx-unprivileged:1.27-alpine` for static frontend serving as non-root UID 101 on port `8080`; `mongo:8.0.4` matching the `mongodb-memory-server` test version).
+  2. Use multi-stage builds with root `.dockerignore` excluding `.env*`, `secrets/`, `node_modules`, `dist/`, and local `apps/api/uploads/`. Compile `@sappbite/contracts` and `@sappbite/api` (including `dist/seed/*.js`) in the build stage, install `npm ci --omit=dev --ignore-scripts` in a separate `prod-deps` stage, and run the API as `USER node` with a `/api/v1/ready` healthcheck using Node 24 native `fetch`.
+  3. Serve built React assets for `storefront` and `admin` via Nginx with `try_files $uri $uri/ /index.html;` SPA fallback, `/healthz` healthcheck, and security headers, mapped to host ports `5174` and `5175`.
+  4. Provide `compose.yaml` with named volumes (`sappbite_mongo_data`, `sappbite_uploads`), `service_healthy` dependencies, and `compose.production.yaml` override enabling `read_only: true`, `no-new-privileges:true`, `PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION=false`, and Docker Compose `secrets` (`*_FILE` support in `apps/api/src/config/env.ts`).
+  5. Verify required database indexes at API startup via `ensureModelIndexes()` in `apps/api/src/server.ts`.
+- **Consequences:** All containers run non-root without build tools or secrets baked into image layers, data and uploads survive container recreation, and `NODE_ENV=production` enforces simulator and secret hardening.

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadEnv } from '../src/config/env.js';
 
@@ -197,5 +200,43 @@ describe('API runtime env validation', () => {
     expect(() => loadEnv({ ...BASE_VALID_ENV, MAX_UPLOAD_BYTES: '99999999' })).toThrow(
       'MAX_UPLOAD_BYTES',
     );
+  });
+
+  it('loads secrets from *_FILE when direct env variables are omitted or empty', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sappbite-env-secrets-'));
+    try {
+      const accessFile = join(dir, 'jwt_access.txt');
+      const refreshFile = join(dir, 'jwt_refresh.txt');
+      writeFileSync(accessFile, 'file-jwt-access-secret-minimum-32-characters\r\n', 'utf8');
+      writeFileSync(refreshFile, 'file-refresh-token-secret-minimum-32-chars\n', 'utf8');
+
+      const parsed = loadEnv({
+        MONGODB_URI: BASE_VALID_ENV.MONGODB_URI,
+        JWT_ACCESS_SECRET: '',
+        JWT_ACCESS_SECRET_FILE: accessFile,
+        REFRESH_TOKEN_SECRET_FILE: refreshFile,
+      });
+
+      expect(parsed.JWT_ACCESS_SECRET).toBe('file-jwt-access-secret-minimum-32-characters');
+      expect(parsed.REFRESH_TOKEN_SECRET).toBe('file-refresh-token-secret-minimum-32-chars');
+
+      const directTakesPrecedence = loadEnv({
+        ...BASE_VALID_ENV,
+        JWT_ACCESS_SECRET_FILE: join(dir, 'does-not-exist.txt'),
+      });
+      expect(directTakesPrecedence.JWT_ACCESS_SECRET).toBe(BASE_VALID_ENV.JWT_ACCESS_SECRET);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('throws a clear non-secret error when *_FILE cannot be read', () => {
+    expect(() =>
+      loadEnv({
+        MONGODB_URI: BASE_VALID_ENV.MONGODB_URI,
+        JWT_ACCESS_SECRET_FILE: '/nonexistent/path/jwt_access_secret.txt',
+        REFRESH_TOKEN_SECRET: BASE_VALID_ENV.REFRESH_TOKEN_SECRET,
+      }),
+    ).toThrow('JWT_ACCESS_SECRET_FILE could not be read');
   });
 });

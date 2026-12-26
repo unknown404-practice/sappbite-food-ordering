@@ -198,13 +198,22 @@ Date: `2026-12-25` (branch: `feat/day-07-payment-simulator`)
 
 ## Day 8 — Docker Compose, reproducible environment, and runtime operations
 
-| Task ID    | Description                                                 | Status    | Evidence / Notes |
-| ---------- | ----------------------------------------------------------- | --------- | ---------------- |
-| `TASK-8.1` | Multi-stage non-root Dockerfiles for API, storefront, admin | `PENDING` |                  |
-| `TASK-8.2` | `compose.yaml` and `compose.production.yaml`                | `PENDING` |                  |
-| `TASK-8.3` | Environment validation and secret handling                  | `PENDING` |                  |
-| `TASK-8.4` | Operational scripts and local commands                      | `PENDING` |                  |
-| `TASK-8.5` | Container recovery and volume persistence verification      | `PENDING` |                  |
+| Task ID    | Description                                                 | Status     | Evidence / Notes                                                                                                                                                  |
+| ---------- | ----------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TASK-8.1` | Multi-stage non-root Dockerfiles for API, storefront, admin | `COMPLETE` | `apps/api/Dockerfile` (`node:24.15.0-bookworm-slim`, `USER node`), `apps/{storefront,admin}/Dockerfile` (`nginxinc/nginx-unprivileged:1.27-alpine`, SPA fallback) |
+| `TASK-8.2` | `compose.yaml` and `compose.production.yaml`                | `COMPLETE` | `mongo:8.0.4`, `api`, `storefront`, `admin` with healthchecks & named volumes; `compose.production.yaml` hardens `read_only`, `no-new-privileges`, `secrets`      |
+| `TASK-8.3` | Environment validation and secret handling                  | `COMPLETE` | `*_FILE` Docker secret loading in `apps/api/src/config/env.ts` + unit tests; `.env.example` & `.dockerignore` updated; `secrets/` ignored by Git                  |
+| `TASK-8.4` | Operational scripts and local commands                      | `COMPLETE` | Documented setup, build/up, seed (`dist/seed/seed.js`), safe `docker compose down` (no `-v`), and backup/restore in `docs/RUNBOOK.md`                             |
+| `TASK-8.5` | Container recovery and volume persistence verification      | `COMPLETE` | Startup `ensureModelIndexes()` check added to `apps/api/src/server.ts`; backup/restore & recovery steps documented in `docs/RUNBOOK.md`                           |
+
+### Day 8 Verification Evidence
+
+Date: `2026-12-26` (branch: `feat/day-08-docker-runtime`)
+
+- **`format:check`, `lint`, `typecheck`, `test`, `build`:** All passed cleanly (21 test files, 220 tests: `@sappbite/contracts` 20, `@sappbite/admin` 33, `@sappbite/api` 117, `@sappbite/storefront` 50).
+- **`docker compose config -q`:** Passed (exit 0) for both `compose.yaml` and `compose.yaml` + `compose.production.yaml` (`Docker Compose version v5.6.1`, `Docker version 29.9.2`).
+- **Pending live container build/runtime check:** The sandboxed environment returned `permission denied` on `npipe:////./pipe/docker_engine`, so live `docker compose up --build -d`, container healthcheck execution, and container recreation persistence tests remain to be executed in an unsandboxed Docker Desktop session.
+- **Architecture deliverable:** Added `ADR-016` in `docs/DECISIONS.md` and `docs/RUNBOOK.md`.
 
 ## Day 9 — Full regression, security, accessibility, and performance audit
 

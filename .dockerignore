@@ -1,0 +1,33 @@
+# Dependencies and VCS
+**/node_modules
+.git
+.gitignore
+.github
+
+# Environment variables and secrets
+.env
+.env.*
+secrets/
+
+# Build and test artifacts
+**/dist
+**/build
+**/coverage
+*.tsbuildinfo
+playwright-report
+test-results
+
+# Local runtime data and uploads
+apps/api/uploads
+/uploads
+logs
+*.log
+data
+.mongo
+
+# Documentation and IDE files
+docs
+.vscode
+.idea
+tmp
+temp
