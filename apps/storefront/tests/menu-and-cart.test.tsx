@@ -976,4 +976,69 @@ describe('Storefront Menu Discovery & Cart Experience', () => {
     expect(screen.getByText('Greek Garden Salad')).toBeInTheDocument();
     expect(screen.queryByLabelText('Loading menu')).not.toBeInTheDocument();
   });
+
+  it('preserves focus inside Quick View Dialog across parent re-renders and traps Shift+Tab from panel', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(jsonResponse(401, { success: false }));
+      }
+      if (url.includes('/foods?')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD],
+              pagination: {
+                page: 1,
+                pageSize: 12,
+                totalItems: 1,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPreviousPage: false,
+              },
+            },
+            meta: { requestId: 'req_foods_dialog' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/menu']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const trigger = await screen.findByRole('button', {
+      name: /view details for greek garden salad/i,
+    });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = await screen.findByRole('dialog');
+    const increaseBtn = screen.getByRole('button', { name: /increase quantity/i });
+    increaseBtn.focus();
+    expect(document.activeElement).toBe(increaseBtn);
+
+    // Clicking + re-renders MenuPage with a new inline onClose prop; focus must stay on increaseBtn
+    fireEvent.click(increaseBtn);
+    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(document.activeElement).toBe(increaseBtn);
+
+    // Focusing dialog panel and pressing Shift+Tab must wrap to last focusable inside dialog
+    dialog.focus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(dialog);
+
+    // Escape closes dialog and restores focus to original trigger
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).toBe(trigger);
+  });
 });

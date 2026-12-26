@@ -220,6 +220,7 @@ function getClientMetadata(req: Request): SessionClientMetadata {
 
 export interface CreateAuthRouterOptions {
   environment: 'development' | 'test' | 'production';
+  allowAdminSelfRegistration?: boolean;
   storefrontOrigin?: string;
   adminOrigin?: string;
   allowedOrigins?: ReadonlySet<string>;
@@ -307,6 +308,16 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/admin/register', adminRegisterLimiter, async (req, res) => {
+    const adminSelfRegisterAllowed =
+      options.allowAdminSelfRegistration ?? options.environment !== 'production';
+    if (!adminSelfRegisterAllowed) {
+      throw new AppError(
+        403,
+        'ADMIN_REGISTRATION_DISABLED',
+        'Self-service admin registration is disabled in production.',
+      );
+    }
+
     const cookieName = resolveRefreshCookieName(req, portalOptions);
     const input = parseWithSchema(
       adminRegisterRequestSchema,

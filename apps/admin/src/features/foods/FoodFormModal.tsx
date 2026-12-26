@@ -25,6 +25,9 @@ function formatPaiseForInput(pricePaise: number): string {
   return `${whole}.${frac}`;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export interface FoodFormModalProps {
   editingFood: FoodDto | null;
   onClose: () => void;
@@ -32,7 +35,9 @@ export interface FoodFormModalProps {
 }
 
 export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [name, setName] = useState(editingFood?.name ?? '');
   const [slug, setSlug] = useState(editingFood?.slug ?? '');
@@ -55,11 +60,50 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     nameInputRef.current?.focus();
 
+    return () => {
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !submitting && !uploading) {
         onClose();
+        return;
+      }
+
+      if (event.key === 'Tab' && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        );
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (!first || !last) {
+          return;
+        }
+        const active = document.activeElement;
+        if (!panelRef.current.contains(active) || active === panelRef.current) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+        if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -198,10 +242,12 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
   return (
     <div className="modal-backdrop" role="presentation">
       <div
+        ref={panelRef}
         className="modal-panel"
         role="dialog"
         aria-modal="true"
         aria-labelledby="food-form-modal-title"
+        tabIndex={-1}
       >
         <div className="modal-header">
           <h2 id="food-form-modal-title">{editingFood ? 'Edit food item' : 'Add new food item'}</h2>
