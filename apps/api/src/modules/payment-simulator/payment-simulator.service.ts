@@ -8,7 +8,7 @@ import {
   type UserRole,
 } from '@sappbite/contracts';
 import { Types } from 'mongoose';
-import { parseWithSchema } from '../../lib/validation.js';
+import { isMongoDuplicateKeyError, parseWithSchema } from '../../lib/validation.js';
 import { AppError } from '../../middleware/error-handler.js';
 import { toOrderDto } from '../../models/order.model.js';
 import { toPaymentAttemptDto } from '../../models/payment-attempt.model.js';
@@ -36,15 +36,6 @@ import {
   type ExecuteSimulationServiceResult,
   type PaymentSimulatorConfig,
 } from './payment-simulator.types.js';
-
-function isMongoDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
 
 function generateAttemptReference(now = new Date()): string {
   const yyyy = now.getUTCFullYear();
@@ -582,7 +573,7 @@ export async function resolveProcessingSimulation(
     nextStatus: transition.nextStatus,
     result: transition.resultCode,
     diagnosticMessage:
-      `Admin (${adminId}) resolved processing simulation to ${transition.nextStatus}.${reasonNote}`.slice(
+      `Admin resolved processing simulation to ${transition.nextStatus}.${reasonNote}`.slice(
         0,
         300,
       ),
@@ -591,7 +582,7 @@ export async function resolveProcessingSimulation(
 
   return {
     attempt: toPaymentAttemptDto(transitionedAttempt),
-    order: toOrderDto(updatedOrder),
+    order: toOrderDto(updatedOrder, { includeAdminActorId: true }),
     events: [event],
     isSimulated: true,
     provider: SIMULATION_PROVIDER,

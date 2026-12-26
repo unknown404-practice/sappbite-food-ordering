@@ -762,4 +762,55 @@ describe('Payment Simulator & Admin Fulfillment (/api/v1/payments/simulations, /
       'CANCELLED',
     );
   });
+
+  it('redacts admin userId from customer-facing order statusHistory and payment-history diagnosticMessage', async () => {
+    const order = await createPendingOrderForCustomer(customerAToken);
+
+    const procRes = await request(app)
+      .post('/api/v1/payments/simulations')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({
+        orderId: order.id,
+        method: 'SIMULATED_CARD',
+        scenario: 'PROCESSING',
+        idempotencyKey: 'sim_redact_admin_id_1',
+      });
+    expect(procRes.status).toBe(201);
+    const attemptId = paymentSimulationResponseSchema.parse(procRes.body).data.attempt.id;
+
+    const resolveRes = await request(app)
+      .post(`/api/v1/admin/payment-simulations/${attemptId}/resolve`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ outcome: 'APPROVE' });
+    expect(resolveRes.status).toBe(200);
+
+    // Fetch admin ID from DB to verify it is never exposed to customer
+    const adminOrderRes = await request(app)
+      .get(`/api/v1/admin/orders/${order.id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminOrderRes.status).toBe(200);
+    const adminOrder = orderDetailResponseSchema.parse(adminOrderRes.body).data;
+    const adminEntry = adminOrder.statusHistory.find((entry) => entry.actorRole === 'admin');
+    expect(adminEntry?.actorId).toBeDefined();
+    const adminActorId = adminEntry!.actorId!;
+
+    // Customer order detail must omit admin actorId
+    const customerOrderRes = await request(app)
+      .get(`/api/v1/orders/${order.id}`)
+      .set('Authorization', `Bearer ${customerAToken}`);
+    expect(customerOrderRes.status).toBe(200);
+    const customerOrder = orderDetailResponseSchema.parse(customerOrderRes.body).data;
+    const customerAdminEntry = customerOrder.statusHistory.find(
+      (entry) => entry.actorRole === 'admin',
+    );
+    expect(customerAdminEntry).toBeDefined();
+    expect(customerAdminEntry?.actorId).toBeUndefined();
+
+    // Customer payment history must not leak adminActorId in diagnosticMessage
+    const customerHistoryRes = await request(app)
+      .get(`/api/v1/orders/${order.id}/payment-history`)
+      .set('Authorization', `Bearer ${customerAToken}`);
+    expect(customerHistoryRes.status).toBe(200);
+    expect(JSON.stringify(customerHistoryRes.body)).not.toContain(adminActorId);
+  });
 });

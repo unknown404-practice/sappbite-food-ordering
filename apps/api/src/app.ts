@@ -136,7 +136,9 @@ export function createApp(options: CreateAppOptions): Express {
     API_PREFIX,
     createAuthRouter({
       environment: options.environment,
+      ...(options.allowedOrigins?.[0] ? { storefrontOrigin: options.allowedOrigins[0] } : {}),
       ...(options.allowedOrigins?.[1] ? { adminOrigin: options.allowedOrigins[1] } : {}),
+      allowedOrigins: allowedOriginSet,
       tokenConfig: authConfig,
       ...(options.authRateLimitMax ? { rateLimitMax: options.authRateLimitMax } : {}),
     }),

@@ -198,7 +198,12 @@ orderSchema.index(
   },
 );
 
-export function toOrderDto(order: OrderDtoSource): OrderDto {
+export interface ToOrderDtoOptions {
+  includeAdminActorId?: boolean;
+}
+
+export function toOrderDto(order: OrderDtoSource, options?: ToOrderDtoOptions): OrderDto {
+  const includeAdminActorId = options?.includeAdminActorId === true;
   return {
     id: order._id.toString(),
     orderNumber: order.orderNumber,
@@ -246,7 +251,9 @@ export function toOrderDto(order: OrderDtoSource): OrderDto {
       ...(entry.fromStatus !== undefined ? { fromStatus: entry.fromStatus } : {}),
       toStatus: entry.toStatus,
       actorRole: entry.actorRole,
-      ...(entry.actorId !== undefined ? { actorId: entry.actorId.toString() } : {}),
+      ...(entry.actorId !== undefined && (entry.actorRole !== 'admin' || includeAdminActorId)
+        ? { actorId: entry.actorId.toString() }
+        : {}),
       ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
       changedAt: entry.changedAt.toISOString(),
     })),
