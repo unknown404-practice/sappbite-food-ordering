@@ -161,7 +161,7 @@ export function OrdersPage() {
             <option value="">All payment states</option>
             {PAYMENT_STATUSES.map((p) => (
               <option key={p} value={p}>
-                {p}
+                {formatPaymentStatusLabel(p)}
               </option>
             ))}
           </select>
