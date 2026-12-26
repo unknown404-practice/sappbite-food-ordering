@@ -2,6 +2,7 @@ import { adminRegisterRequestSchema } from '@sappbite/contracts';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../lib/api-client';
+import { SappBiteMark } from '../../components/SappBiteMark';
 import { useAdminAuth } from './auth-context';
 
 interface LocationState {
@@ -103,6 +104,10 @@ export function RegisterPage() {
 
   return (
     <section className="card" aria-labelledby="register-heading">
+      <div className="admin-auth-lockup">
+        <SappBiteMark size={30} />
+        <span>SappBite</span>
+      </div>
       <p className="eyebrow">Operations Onboarding</p>
       <h1 id="register-heading">Create admin account</h1>
       <p>Register an administrator account to manage menu items, orders, and customer service.</p>

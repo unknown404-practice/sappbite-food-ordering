@@ -9,6 +9,7 @@ import { FoodsPage } from '../features/foods/FoodsPage';
 import { OrderDetailPage } from '../features/orders/OrderDetailPage';
 import { OrdersPage } from '../features/orders/OrdersPage';
 import { STOREFRONT_URL } from '../lib/env';
+import { SappBiteMark } from '../components/SappBiteMark';
 
 function NotFoundPage() {
   return (
@@ -32,6 +33,7 @@ function AdminShell() {
         <div className="admin-header-inner">
           <div className="admin-brand-group">
             <Link className="admin-brand" to="/dashboard">
+              <SappBiteMark size={28} variant="badge" />
               <span>SappBite</span>
               <span className="admin-badge">Admin</span>
             </Link>

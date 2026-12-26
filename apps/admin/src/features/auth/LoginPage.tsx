@@ -2,6 +2,7 @@ import { loginRequestSchema } from '@sappbite/contracts';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../lib/api-client';
+import { SappBiteMark } from '../../components/SappBiteMark';
 import { useAdminAuth } from './auth-context';
 
 interface LocationState {
@@ -102,6 +103,10 @@ export function LoginPage() {
 
   return (
     <section className="card" aria-labelledby="login-heading">
+      <div className="admin-auth-lockup">
+        <SappBiteMark size={30} />
+        <span>SappBite</span>
+      </div>
       <p className="eyebrow">Protected Operations Console</p>
       <h1 id="login-heading">Admin sign in</h1>
       <p>Sign in with your administrator account to manage foods, orders, and customer service.</p>

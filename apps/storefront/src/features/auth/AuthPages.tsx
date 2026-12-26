@@ -2,6 +2,7 @@ import { loginRequestSchema, registerRequestSchema } from '@sappbite/contracts';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../lib/api-client';
+import { SappBiteMark } from '../../components/SappBiteMark';
 import { useAuth } from './auth-context';
 
 interface LocationState {
@@ -102,6 +103,10 @@ export function LoginPage() {
 
   return (
     <section className="auth-card" aria-labelledby="login-heading">
+      <div className="auth-brand-lockup">
+        <SappBiteMark size={32} />
+        <span>SappBite</span>
+      </div>
       <p className="eyebrow">Customer Account</p>
       <h1 id="login-heading">Sign in to SappBite</h1>
       <p className="auth-subtitle">
@@ -227,6 +232,10 @@ export function RegisterPage() {
 
   return (
     <section className="auth-card" aria-labelledby="register-heading">
+      <div className="auth-brand-lockup">
+        <SappBiteMark size={32} />
+        <span>SappBite</span>
+      </div>
       <p className="eyebrow">Customer Registration</p>
       <h1 id="register-heading">Create your account</h1>
       <p className="auth-subtitle">

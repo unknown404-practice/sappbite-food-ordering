@@ -70,6 +70,27 @@ textarea:focus-visible {
   letter-spacing: -0.01em;
 }
 
+.sappbite-logo-mark {
+  display: block;
+  flex-shrink: 0;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-brand:hover .sappbite-logo-mark {
+  transform: translateY(-1px) scale(1.04);
+}
+
+.admin-auth-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.9rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #0b192c;
+  letter-spacing: -0.02em;
+}
+
 .admin-badge {
   font-size: 0.7rem;
   text-transform: uppercase;
