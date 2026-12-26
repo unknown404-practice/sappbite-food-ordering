@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  adminRegisterRequestSchema,
   loginRequestSchema,
   registerRequestSchema,
   type ApiSuccessResponse,
@@ -17,6 +18,7 @@ import {
   loginUser,
   logoutUserSession,
   refreshUserSession,
+  registerAdmin,
   registerCustomer,
   type SessionClientMetadata,
 } from './auth.service.js';
@@ -175,6 +177,12 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     keyPrefix: 'auth:register',
   });
 
+  const adminRegisterLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: options.rateLimitMax?.register ?? 10,
+    keyPrefix: 'auth:admin-register',
+  });
+
   const loginLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
     maxRequests: options.rateLimitMax?.login ?? 15,
@@ -200,6 +208,36 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
       'Please check the submitted fields.',
     );
     const result = await registerCustomer(input, getClientMetadata(req), options.tokenConfig);
+
+    setRefreshCookie(
+      req,
+      res,
+      result.refreshToken,
+      result.refreshExpiresAt,
+      options.environment,
+      options.adminOrigin,
+    );
+
+    const payload: ApiSuccessResponse<AuthSessionData> = {
+      success: true,
+      data: {
+        user: result.user,
+        accessToken: result.accessToken,
+        expiresInSeconds: result.expiresInSeconds,
+      },
+      meta: { requestId: getRequestId(res.locals) },
+    };
+
+    res.status(201).json(payload);
+  });
+
+  router.post('/auth/admin/register', adminRegisterLimiter, async (req, res) => {
+    const input = parseWithSchema(
+      adminRegisterRequestSchema,
+      req.body,
+      'Please check the submitted fields.',
+    );
+    const result = await registerAdmin(input, getClientMetadata(req), options.tokenConfig);
 
     setRefreshCookie(
       req,

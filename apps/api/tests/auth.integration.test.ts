@@ -492,4 +492,113 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
     expect(meRes.headers['cache-control']).toBe('no-store');
     expect(meRes.headers['pragma']).toBe('no-cache');
   });
+
+  it('registers an admin via /auth/admin/register, issues portal-scoped cookie, and enforces validation & rate limits', async () => {
+    const regRes = await request(app)
+      .post('/api/v1/auth/admin/register')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'New Support Admin',
+        email: '  New.Admin@SappBite.COM ',
+        password: 'AdminPassword123',
+      });
+
+    expect(regRes.status).toBe(201);
+    expect(regRes.headers['cache-control']).toBe('no-store');
+    expect(regRes.headers['pragma']).toBe('no-cache');
+
+    const parsed = authSessionResponseSchema.safeParse(regRes.body);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+
+    expect(parsed.data.data.user.email).toBe('new.admin@sappbite.com');
+    expect(parsed.data.data.user.name).toBe('New Support Admin');
+    expect(parsed.data.data.user.role).toBe('admin');
+    expect(Reflect.get(parsed.data.data.user, 'passwordHash')).toBeUndefined();
+
+    const setCookies = regRes.headers['set-cookie'] as unknown as string[] | undefined;
+    const adminCookie = extractCookieValue(setCookies, 'sappbite_admin_refresh');
+    expect(adminCookie.length).toBeGreaterThan(20);
+    expect(setCookies?.some((c) => c.includes('HttpOnly'))).toBe(true);
+
+    // Can access admin-only route immediately with returned accessToken
+    const adminRouteRes = await request(app)
+      .get('/api/v1/test/admin-only')
+      .set('Authorization', `Bearer ${parsed.data.data.accessToken}`);
+    expect(adminRouteRes.status).toBe(200);
+
+    // Can rotate refresh token using admin portal cookie
+    const refreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('X-SappBite-Portal', 'admin')
+      .set('Cookie', [`sappbite_admin_refresh=${adminCookie}`]);
+    expect(refreshRes.status).toBe(200);
+    const rotatedCookie = extractCookieValue(
+      refreshRes.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_admin_refresh',
+    );
+    expect(rotatedCookie.length).toBeGreaterThan(20);
+    expect(rotatedCookie).not.toBe(adminCookie);
+
+    // Duplicate email -> 409
+    const dupRes = await request(app)
+      .post('/api/v1/auth/admin/register')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Duplicate Admin',
+        email: 'new.admin@sappbite.com',
+        password: 'AdminPassword123',
+      });
+    expect(dupRes.status).toBe(409);
+    expect(apiErrorResponseSchema.parse(dupRes.body).error.code).toBe('EMAIL_ALREADY_EXISTS');
+
+    // Client-supplied role field rejected (strict schema)
+    const roleInjectRes = await request(app)
+      .post('/api/v1/auth/admin/register')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Role Inject',
+        email: 'role-inject@sappbite.com',
+        password: 'AdminPassword123',
+        role: 'customer',
+      });
+    expect(roleInjectRes.status).toBe(400);
+
+    // Weak password rejected
+    const weakPassRes = await request(app)
+      .post('/api/v1/auth/admin/register')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Weak Pass',
+        email: 'weak@sappbite.com',
+        password: 'weak',
+      });
+    expect(weakPassRes.status).toBe(400);
+
+    // Rate limiting on /auth/admin/register
+    const limitedApp = createApp({
+      environment: 'test',
+      authRateLimitMax: { register: 1 },
+    });
+    const first = await request(limitedApp)
+      .post('/api/v1/auth/admin/register')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'First Admin',
+        email: 'rate1@sappbite.com',
+        password: 'AdminPassword123',
+      });
+    expect(first.status).toBe(201);
+    const second = await request(limitedApp)
+      .post('/api/v1/auth/admin/register')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Second Admin',
+        email: 'rate2@sappbite.com',
+        password: 'AdminPassword123',
+      });
+    expect(second.status).toBe(429);
+    expect(second.headers['retry-after']).toBeDefined();
+    expect(apiErrorResponseSchema.parse(second.body).error.code).toBe('RATE_LIMIT_EXCEEDED');
+  });
 });

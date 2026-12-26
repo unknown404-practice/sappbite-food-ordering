@@ -154,6 +154,12 @@ textarea:focus-visible {
   color: #a61d1d;
 }
 
+.field-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
 .auth-error {
   margin-bottom: 1rem;
   padding: 0.75rem;
@@ -184,6 +190,17 @@ textarea:focus-visible {
   font-size: 0.9375rem;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    transform 150ms ease;
+}
+
+.submit-btn:hover:not(:disabled) {
+  background: #163d6b;
+}
+
+.submit-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .submit-btn:disabled {
@@ -191,6 +208,25 @@ textarea:focus-visible {
   background: var(--accent-muted);
   color: var(--text-muted);
   cursor: not-allowed;
+}
+
+.auth-footer-link {
+  margin: 1.25rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.auth-footer-link a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-footer-link a:hover {
+  text-decoration: underline;
 }
 
 .card-wide {

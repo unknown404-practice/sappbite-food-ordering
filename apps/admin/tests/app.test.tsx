@@ -318,4 +318,168 @@ describe('Admin shell & auth', () => {
     });
     expect(screen.queryByRole('heading', { name: /administrator access required/i })).toBeNull();
   });
+
+  it('navigates between /login and /register, validates inputs, and redirects to /dashboard on admin registration', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+            meta: { requestId: 'req_init' },
+          }),
+        );
+      }
+      if (url.endsWith('/auth/admin/register')) {
+        const headers = init?.headers as Record<string, string> | undefined;
+        expect(headers?.['X-SappBite-Portal']).toBe('admin');
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<
+          string,
+          unknown
+        >;
+        expect(body).toEqual({
+          name: 'Support Admin',
+          email: 'support@sappbite.local',
+          password: 'AdminPassword123',
+        });
+        return Promise.resolve(
+          jsonResponse(201, {
+            success: true,
+            data: {
+              user: {
+                id: '65a000000000000000000101',
+                name: 'Support Admin',
+                email: 'support@sappbite.local',
+                role: 'admin',
+                isActive: true,
+                createdAt: '2026-12-26T00:00:00.000Z',
+                updatedAt: '2026-12-26T00:00:00.000Z',
+              },
+              accessToken: 'new-admin-jwt',
+              expiresInSeconds: 900,
+            },
+            meta: { requestId: 'req_reg' },
+          }),
+        );
+      }
+      if (url.endsWith('/admin/dashboard')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              totalFoods: 10,
+              availableFoods: 10,
+              unavailableFoods: 0,
+              archivedFoods: 0,
+              categoryCount: 4,
+              totalOrders: 0,
+              pendingOrders: 0,
+              totalSimulatedRevenuePaise: 0,
+              totalCustomers: 0,
+              paymentMode: 'SIMULATION_ONLY',
+            },
+            meta: { requestId: 'req_dash' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const registerLink = await screen.findByRole('link', { name: /create an admin account/i });
+    fireEvent.click(registerLink);
+
+    expect(
+      await screen.findByRole('heading', { name: /create admin account/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /sign in/i })).toHaveAttribute('href', '/login');
+
+    // Submit empty form -> inline validation errors, no register API call
+    fireEvent.click(screen.getByRole('button', { name: /create admin account/i }));
+    expect(await screen.findByText(/name must be at least 2 characters/i)).toBeInTheDocument();
+    expect(screen.getByText(/please provide a valid email address/i)).toBeInTheDocument();
+    expect(screen.getByText(/password must be at least 8 characters/i)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([input]) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        return url.endsWith('/auth/admin/register');
+      }),
+    ).toBe(false);
+
+    // Fill valid inputs and submit -> redirects to /dashboard
+    fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: 'Support Admin' } });
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'support@sappbite.local' },
+    });
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'AdminPassword123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /create admin account/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: /operations dashboard/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('displays server error on /register when email already exists', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session.' },
+            meta: { requestId: 'req_init' },
+          }),
+        );
+      }
+      if (url.endsWith('/auth/admin/register')) {
+        return Promise.resolve(
+          jsonResponse(409, {
+            success: false,
+            error: {
+              code: 'EMAIL_ALREADY_EXISTS',
+              message: 'An account with this email already exists.',
+            },
+            meta: { requestId: 'req_dup' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/register']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole('heading', { name: /create admin account/i });
+    fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: 'Existing Admin' } });
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'admin@sappbite.local' },
+    });
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'AdminPassword123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /create admin account/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /an account with this email already exists/i,
+      );
+    });
+    expect(
+      screen.queryByRole('heading', { name: /operations dashboard/i }),
+    ).not.toBeInTheDocument();
+  });
 });

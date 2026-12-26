@@ -1,6 +1,6 @@
 import { loginRequestSchema } from '@sappbite/contracts';
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../lib/api-client';
 import { useAdminAuth } from './auth-context';
 
@@ -28,7 +28,8 @@ function getSafeRedirectTarget(state: unknown): string {
       candidate.startsWith('/') &&
       !candidate.startsWith('//') &&
       !candidate.startsWith('/\\') &&
-      !candidate.startsWith('/login')
+      !candidate.startsWith('/login') &&
+      !candidate.startsWith('/register')
     ) {
       return candidate;
     }
@@ -103,7 +104,7 @@ export function LoginPage() {
     <section className="card" aria-labelledby="login-heading">
       <p className="eyebrow">Protected Operations Console</p>
       <h1 id="login-heading">Admin sign in</h1>
-      <p>Sign in with a seeded administrator account to manage foods and order fulfillment.</p>
+      <p>Sign in with your administrator account to manage foods, orders, and customer service.</p>
 
       {state?.reason === 'auth_required' && (
         <div className="auth-notice" role="status">
@@ -158,6 +159,13 @@ export function LoginPage() {
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+
+      <p className="auth-footer-link">
+        New to the operations team?{' '}
+        <Link to="/register" state={state}>
+          Create an admin account
+        </Link>
+      </p>
     </section>
   );
 }
