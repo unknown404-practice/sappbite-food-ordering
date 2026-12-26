@@ -1988,6 +1988,117 @@ input:focus-visible {
   transform: scale(0.98);
 }
 
+/* Global Touch Sensibility, Safe Areas & Dynamic Device Responsiveness */
+html {
+  -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
+}
+
+a,
+button,
+input,
+select,
+textarea,
+label,
+[role='button'] {
+  touch-action: manipulation;
+}
+
+.header-inner,
+.main-content,
+.footer-inner {
+  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
+}
+
+.dialog-panel {
+  max-height: 90dvh;
+  overscroll-behavior-y: contain;
+}
+
+@media (pointer: coarse) {
+  .btn,
+  .nav-link,
+  .nav-toggle,
+  .nav-portal-link,
+  .chip,
+  .dialog-close,
+  .input-control {
+    min-height: 44px;
+  }
+}
+
+@media (hover: none) {
+  .food-card:hover,
+  .category-card:hover,
+  .order-card:hover,
+  .sim-method-card:hover,
+  .sim-scenario-item:hover,
+  .btn:hover:not(:disabled),
+  .chip:hover:not(:disabled),
+  .nav-portal-link:hover {
+    transform: none;
+  }
+
+  .food-card:hover .food-card-image-trigger .food-image-el {
+    transform: none;
+  }
+}
+
+.btn:active:not(:disabled),
+.chip:active:not(:disabled),
+.nav-link:active,
+.nav-portal-link:active,
+.sim-option-card:active,
+.sim-scenario-item:active {
+  transform: scale(0.975);
+  transition-duration: 110ms;
+}
+
+.menu-grid > *,
+.category-grid > *,
+.orders-list > * {
+  animation: page-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 1280px) {
+  :root {
+    --container-max: 1200px;
+  }
+}
+
+@media (max-width: 480px) {
+  .main-content {
+    padding: var(--space-4) 0.9rem var(--space-6);
+  }
+
+  .menu-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dialog-panel {
+    max-height: 92dvh;
+    border-radius: var(--radius);
+  }
+
+  .order-snapshot-item {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+
+  .order-snapshot-item .cart-item-thumb {
+    width: 72px;
+  }
+
+  .order-snapshot-total {
+    grid-column: 1 / -1;
+    text-align: right;
+  }
+}
+
 /* Reduced Motion Support */
 @media (prefers-reduced-motion: reduce) {
   *,
