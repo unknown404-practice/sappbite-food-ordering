@@ -2,6 +2,7 @@ import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminAuthProvider } from '../features/auth/AuthContext';
 import { useAdminAuth } from '../features/auth/auth-context';
 import { LoginPage } from '../features/auth/LoginPage';
+import { RegisterPage } from '../features/auth/RegisterPage';
 import { RequireAdmin } from '../features/auth/RequireAdmin';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { FoodsPage } from '../features/foods/FoodsPage';
@@ -88,6 +89,7 @@ function AdminShell() {
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
           <Route
             path="/dashboard"
             element={

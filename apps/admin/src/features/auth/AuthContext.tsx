@@ -1,4 +1,10 @@
-import type { AuthSessionData, LoginRequest, LogoutData, UserDto } from '@sappbite/contracts';
+import type {
+  AdminRegisterRequest,
+  AuthSessionData,
+  LoginRequest,
+  LogoutData,
+  UserDto,
+} from '@sappbite/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ApiClientError,
@@ -97,6 +103,41 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     [clearSessionOnServer],
   );
 
+  const register = useCallback(
+    async (input: AdminRegisterRequest): Promise<UserDto> => {
+      const startEpoch = sessionEpochRef.current;
+      const data = await apiRequest<AuthSessionData>('/auth/admin/register', {
+        method: 'POST',
+        body: input,
+        auth: false,
+        retryOnUnauthorized: false,
+      });
+
+      if (sessionEpochRef.current !== startEpoch) {
+        return data.user;
+      }
+
+      sessionEpochRef.current += 1;
+
+      if (data.user.role !== 'admin') {
+        await clearSessionOnServer();
+        setUser(null);
+        setStatus('forbidden');
+        throw new ApiClientError(
+          403,
+          'ADMIN_ROLE_REQUIRED',
+          'Administrator access is required. Customer accounts cannot sign in here.',
+        );
+      }
+
+      setAccessToken(data.accessToken);
+      setUser(data.user);
+      setStatus('authenticated');
+      return data.user;
+    },
+    [clearSessionOnServer],
+  );
+
   const logout = useCallback(async (): Promise<void> => {
     sessionEpochRef.current += 1;
     setAccessToken(null);
@@ -114,8 +155,8 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AdminAuthContextValue>(
-    () => ({ status, user, login, logout }),
-    [status, user, login, logout],
+    () => ({ status, user, login, register, logout }),
+    [status, user, login, register, logout],
   );
 
   return <AdminAuthContext.Provider value={value}>{children}</AdminAuthContext.Provider>;

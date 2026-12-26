@@ -1,5 +1,6 @@
 import {
   normalizeEmail,
+  type AdminRegisterRequest,
   type AuthSessionData,
   type LoginRequest,
   type LogoutData,
@@ -137,6 +138,40 @@ export async function registerCustomer(
       passwordHash,
       role: 'customer',
       ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      isActive: true,
+    });
+    createdUser = doc.toObject();
+  } catch (error) {
+    if (isDuplicateEmailError(error)) {
+      throw new AppError(409, 'EMAIL_ALREADY_EXISTS', 'An account with this email already exists.');
+    }
+    throw error;
+  }
+
+  return createSessionForUser(createdUser, meta, tokenConfig);
+}
+
+export async function registerAdmin(
+  input: AdminRegisterRequest,
+  meta: SessionClientMetadata,
+  tokenConfig: AuthTokenConfig,
+): Promise<AuthSessionResult> {
+  const emailNormalized = normalizeEmail(input.email);
+
+  const existing = await UserModel.exists({ emailNormalized });
+  if (existing) {
+    throw new AppError(409, 'EMAIL_ALREADY_EXISTS', 'An account with this email already exists.');
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  let createdUser: LeanUserRecord;
+  try {
+    const doc = await UserModel.create({
+      name: input.name,
+      emailNormalized,
+      passwordHash,
+      role: 'admin',
       isActive: true,
     });
     createdUser = doc.toObject();

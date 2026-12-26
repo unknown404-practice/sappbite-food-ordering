@@ -1,4 +1,4 @@
-import type { LoginRequest, UserDto } from '@sappbite/contracts';
+import type { AdminRegisterRequest, LoginRequest, UserDto } from '@sappbite/contracts';
 import { createContext, useContext } from 'react';
 
 export type AdminAuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'forbidden';
@@ -7,6 +7,7 @@ export interface AdminAuthContextValue {
   status: AdminAuthStatus;
   user: UserDto | null;
   login: (input: LoginRequest) => Promise<UserDto>;
+  register: (input: AdminRegisterRequest) => Promise<UserDto>;
   logout: () => Promise<void>;
 }
 
