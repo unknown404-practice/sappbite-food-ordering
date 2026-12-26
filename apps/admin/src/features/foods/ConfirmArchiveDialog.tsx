@@ -23,8 +23,10 @@ export function ConfirmArchiveDialog({
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
+  const isOpen = Boolean(food);
+
   useEffect(() => {
-    if (!food) {
+    if (!isOpen) {
       return;
     }
     previousFocusRef.current =
@@ -32,12 +34,14 @@ export function ConfirmArchiveDialog({
     cancelBtnRef.current?.focus();
 
     return () => {
-      previousFocusRef.current?.focus();
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
     };
-  }, [food]);
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!food) {
+    if (!isOpen) {
       return;
     }
 
@@ -60,10 +64,16 @@ export function ConfirmArchiveDialog({
         if (!first || !last) {
           return;
         }
-        if (event.shiftKey && document.activeElement === first) {
+        const active = document.activeElement;
+        if (!panelRef.current.contains(active) || active === panelRef.current) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+        if (event.shiftKey && active === first) {
           event.preventDefault();
           last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
+        } else if (!event.shiftKey && active === last) {
           event.preventDefault();
           first.focus();
         }
@@ -71,7 +81,7 @@ export function ConfirmArchiveDialog({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [food, submitting, onCancel]);
+  }, [isOpen, submitting, onCancel]);
 
   if (!food) {
     return null;

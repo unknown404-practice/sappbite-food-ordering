@@ -65,7 +65,9 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
     nameInputRef.current?.focus();
 
     return () => {
-      previousFocusRef.current?.focus();
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
     };
   }, []);
 
@@ -89,10 +91,16 @@ export function FoodFormModal({ editingFood, onClose, onSaved }: FoodFormModalPr
         if (!first || !last) {
           return;
         }
-        if (event.shiftKey && document.activeElement === first) {
+        const active = document.activeElement;
+        if (!panelRef.current.contains(active) || active === panelRef.current) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+        if (event.shiftKey && active === first) {
           event.preventDefault();
           last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
+        } else if (!event.shiftKey && active === last) {
           event.preventDefault();
           first.focus();
         }

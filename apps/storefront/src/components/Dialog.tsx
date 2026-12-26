@@ -16,6 +16,11 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) {
@@ -37,7 +42,7 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -54,10 +59,16 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
         if (!first || !last) {
           return;
         }
-        if (event.shiftKey && document.activeElement === first) {
+        const active = document.activeElement;
+        if (!panelRef.current.contains(active) || active === panelRef.current) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+        if (event.shiftKey && active === first) {
           event.preventDefault();
           last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
+        } else if (!event.shiftKey && active === last) {
           event.preventDefault();
           first.focus();
         }
@@ -67,9 +78,11 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      previousFocusRef.current?.focus();
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) {
     return null;
