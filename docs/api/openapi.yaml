@@ -1,0 +1,373 @@
+openapi: 3.0.3
+info:
+  title: SappBite API
+  version: 0.1.0
+  description: >
+    Versioned REST API for the SappBite Food Ordering Platform and Admin Console.
+    All monetary values are integer paise (INR). Payments use an internal synthetic
+    simulator (SAPPBITE_INTERNAL_SIMULATOR) with zero real money movement.
+servers:
+  - url: http://localhost:4001/api/v1
+    description: Local / Docker Compose API
+  - url: https://sappbite-api-udt5.onrender.com/api/v1
+    description: Hosted Render Production API
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+paths:
+  /health:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service alive
+  /ready:
+    get:
+      summary: Readiness probe including MongoDB connectivity
+      responses:
+        '200':
+          description: Ready and connected to MongoDB
+        '503':
+          description: Database not ready
+
+  /auth/register:
+    post:
+      summary: Register a customer account
+      responses:
+        '201':
+          description: Customer created and session issued
+  /auth/admin/register:
+    post:
+      summary: Register an admin account (development/test only; 403 in production)
+      responses:
+        '201':
+          description: Admin created and session issued
+        '403':
+          description: Disabled in production or portal origin mismatch
+  /auth/login:
+    post:
+      summary: Authenticate user and issue access token + HttpOnly refresh cookie
+      responses:
+        '200':
+          description: Authenticated
+  /auth/refresh:
+    post:
+      summary: Rotate refresh cookie and issue a fresh access token
+      responses:
+        '200':
+          description: Session rotated
+  /auth/logout:
+    post:
+      summary: Revoke active refresh session and clear cookies
+      responses:
+        '200':
+          description: Logged out
+  /auth/me:
+    get:
+      summary: Fetch current authenticated user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current user DTO
+
+  /foods:
+    get:
+      summary: List active foods with search, category, availability, and pagination
+      responses:
+        '200':
+          description: Paginated food list
+  /foods/{id}:
+    get:
+      summary: Get single active food item by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Food DTO
+
+  /cart:
+    get:
+      summary: Get authenticated customer cart with server-computed pricing
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Cart DTO
+    delete:
+      summary: Clear authenticated customer cart
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Empty Cart DTO
+  /cart/items:
+    post:
+      summary: Add item to customer cart
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Updated Cart DTO
+  /cart/items/{foodId}:
+    patch:
+      summary: Update item quantity in cart
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: foodId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated Cart DTO
+    delete:
+      summary: Remove item from cart
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: foodId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated Cart DTO
+
+  /orders:
+    post:
+      summary: Create an immutable pending-payment order from cart (supports Idempotency-Key)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Order created
+        '200':
+          description: Idempotent replay
+    get:
+      summary: List authenticated customer's own orders
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Paginated customer orders
+  /orders/{orderId}:
+    get:
+      summary: Get authenticated customer's own order detail
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order DTO
+
+  /payments/simulations:
+    post:
+      summary: Execute internal synthetic payment attempt (no real money moved)
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Simulation executed
+        '200':
+          description: Idempotent replay
+  /payments/simulations/{attemptId}:
+    get:
+      summary: Read synthetic payment attempt owned by customer
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: attemptId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: PaymentAttempt DTO
+  /orders/{orderId}/payment-history:
+    get:
+      summary: Read simulated payment attempts and events for customer order
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order payment history
+
+  /admin/dashboard:
+    get:
+      summary: Admin live database summary metrics
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Dashboard summary
+  /admin/foods:
+    get:
+      summary: List all foods (including unavailable/archived)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Paginated admin food list
+    post:
+      summary: Create a new food item
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Created Food DTO
+  /admin/foods/{id}:
+    patch:
+      summary: Update a food item
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated Food DTO
+    delete:
+      summary: Soft-archive or delete a food item
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Archive/delete result
+  /admin/foods/{id}/availability:
+    patch:
+      summary: Toggle food availability
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated Food DTO
+  /admin/uploads/food-image:
+    post:
+      summary: Upload and WebP-re-encode a dish photo (PNG/JPEG/WebP)
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Uploaded image metadata
+  /uploads/foods/{imageKey}:
+    get:
+      summary: Serve sanitized WebP dish image with ETag caching
+      parameters:
+        - name: imageKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: WebP binary
+  /admin/orders:
+    get:
+      summary: List all orders with search and status filters
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Paginated admin orders
+  /admin/orders/{orderId}:
+    get:
+      summary: Get any order detail (admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order DTO
+  /admin/orders/{orderId}/status:
+    patch:
+      summary: Advance order fulfillment status (requires SIMULATED_SUCCEEDED)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated Order DTO
+  /admin/orders/{orderId}/payment-history:
+    get:
+      summary: Read simulated payment attempts and events (admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order payment history
+  /admin/payment-simulations/{attemptId}/resolve:
+    post:
+      summary: Resolve a SIMULATED_PROCESSING attempt to APPROVE or DECLINE
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: attemptId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Resolved simulation result
