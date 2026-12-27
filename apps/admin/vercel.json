@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd ../.. && npm ci --ignore-scripts",
   "buildCommand": "cd ../.. && npm run build -w @sappbite/contracts && npm run build -w @sappbite/admin",
   "outputDirectory": "dist",
   "rewrites": [
