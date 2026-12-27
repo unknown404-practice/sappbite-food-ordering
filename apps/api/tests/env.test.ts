@@ -239,4 +239,9 @@ describe('API runtime env validation', () => {
       }),
     ).toThrow('JWT_ACCESS_SECRET_FILE could not be read');
   });
+
+  it('uses platform PORT when API_PORT is omitted and prefers explicit API_PORT', () => {
+    expect(loadEnv({ ...BASE_VALID_ENV, PORT: '10000' }).API_PORT).toBe(10_000);
+    expect(loadEnv({ ...BASE_VALID_ENV, PORT: '10000', API_PORT: '8080' }).API_PORT).toBe(8080);
+  });
 });

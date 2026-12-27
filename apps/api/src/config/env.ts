@@ -208,7 +208,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): RuntimeEnv {
   const result = envSchema.safeParse({
     NODE_ENV: source['NODE_ENV'],
     API_HOST: source['API_HOST'],
-    API_PORT: source['API_PORT'],
+    API_PORT: source['API_PORT'] ?? source['PORT'],
     MONGODB_URI: resolveSecretValue(source, 'MONGODB_URI'),
     JWT_ACCESS_SECRET: resolveSecretValue(source, 'JWT_ACCESS_SECRET'),
     JWT_ISSUER: source['JWT_ISSUER'],

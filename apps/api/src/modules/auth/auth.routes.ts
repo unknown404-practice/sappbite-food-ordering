@@ -178,10 +178,12 @@ function getRefreshCookieOptions(
   environment: 'development' | 'test' | 'production',
   maxAgeMs?: number,
 ): CookieOptions {
+  const isProduction = environment === 'production';
   const base: CookieOptions = {
     httpOnly: true,
-    secure: environment === 'production',
-    sameSite: 'lax',
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
+    ...(isProduction ? { partitioned: true } : {}),
     path: `${API_PREFIX}/auth`,
   };
   if (maxAgeMs !== undefined) {

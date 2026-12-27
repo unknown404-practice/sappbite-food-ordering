@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: sappbite-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /api/v1/ready
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: REFRESH_TOKEN_SECRET
+        generateValue: true
+      - key: JWT_ISSUER
+        value: sappbite-api
+      - key: JWT_AUDIENCE
+        value: sappbite-clients
+      - key: JWT_ACCESS_TTL_SECONDS
+        value: '900'
+      - key: REFRESH_TOKEN_TTL_DAYS
+        value: '7'
+      - key: STOREFRONT_ORIGIN
+        sync: false
+      - key: ADMIN_ORIGIN
+        sync: false
+      - key: UPLOAD_DIR
+        value: /app/apps/api/uploads
+      - key: MAX_UPLOAD_BYTES
+        value: '5242880'
+      - key: PAYMENT_SIMULATOR_ENABLED
+        value: 'true'
+      - key: PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION
+        value: 'false'
+      - key: PAYMENT_SIMULATOR_DEFAULT_SCENARIO
+        value: APPROVE
+      - key: LOG_LEVEL
+        value: info

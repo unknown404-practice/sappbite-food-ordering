@@ -76,6 +76,9 @@ export function createApp(options: CreateAppOptions): Express {
   );
 
   app.disable('x-powered-by');
+  if (options.environment === 'production') {
+    app.set('trust proxy', 1);
+  }
   app.use(helmet());
   app.use(requestIdMiddleware);
 
