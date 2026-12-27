@@ -17,6 +17,22 @@ const PROD_TEST_AUTH = {
 };
 
 describe('API health and middleware', () => {
+  it('GET / returns a friendly connected status payload with requestId', async () => {
+    const app = createApp({ environment: 'test' });
+    const response = await request(app).get('/');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const body = response.body as {
+      success: boolean;
+      message: string;
+      meta: { requestId: string };
+    };
+    expect(body.success).toBe(true);
+    expect(body.message).toBe('SappBite Backend API is connected successfully.');
+    expect(body.meta.requestId).toMatch(/^req_/);
+  });
+
   it('GET /api/v1/health returns a valid health envelope without x-powered-by', async () => {
     const app = createApp({ environment: 'test' });
     const response = await request(app).get('/api/v1/health');

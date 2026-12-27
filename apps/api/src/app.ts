@@ -134,6 +134,17 @@ export function createApp(options: CreateAppOptions): Express {
   const uploadDir = options.uploadDir ?? resolveUploadDir('uploads');
   const maxUploadBytes = options.maxUploadBytes ?? 5_242_880;
 
+  app.get('/', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      success: true,
+      message: 'SappBite Backend API is connected successfully.',
+      meta: {
+        requestId: getRequestId(res.locals),
+      },
+    });
+  });
+
   app.use(API_PREFIX, createHealthRouter(options.environment));
   app.use(
     API_PREFIX,
