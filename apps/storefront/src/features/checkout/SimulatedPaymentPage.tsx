@@ -38,6 +38,7 @@ export function SimulatedPaymentPage() {
 
   const [method, setMethod] = useState<PaymentMethod>('SIMULATED_CARD');
   const [scenario, setScenario] = useState<PaymentScenario>('APPROVE');
+  const [scenarioSelectionLocked, setScenarioSelectionLocked] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<{ orderId: string; message: string } | null>(null);
 
@@ -156,16 +157,29 @@ export function SimulatedPaymentPage() {
     setSubmitError(null);
 
     try {
-      const result = await apiRequest<PaymentSimulationResultDto>('/payments/simulations', {
-        method: 'POST',
-        auth: true,
-        body: {
-          orderId: order.id,
-          method,
-          scenario,
-          idempotencyKey: idempotencyKeyRef.current,
-        },
-      });
+      const submitSimulation = (includeScenario: boolean) =>
+        apiRequest<PaymentSimulationResultDto>('/payments/simulations', {
+          method: 'POST',
+          auth: true,
+          body: {
+            orderId: order.id,
+            method,
+            ...(includeScenario ? { scenario } : {}),
+            idempotencyKey: idempotencyKeyRef.current,
+          },
+        });
+
+      let result: PaymentSimulationResultDto;
+      try {
+        result = await submitSimulation(!scenarioSelectionLocked);
+      } catch (err) {
+        if (err instanceof ApiClientError && err.code === 'SCENARIO_SELECTION_DISABLED') {
+          setScenarioSelectionLocked(true);
+          result = await submitSimulation(false);
+        } else {
+          throw err;
+        }
+      }
 
       setOrder(result.order);
       idempotencyKeyRef.current = crypto.randomUUID();
@@ -340,26 +354,28 @@ export function SimulatedPaymentPage() {
                   </div>
                 </fieldset>
 
-                <fieldset className="sim-fieldset">
-                  <legend>2. Select payment outcome</legend>
-                  <div className="sim-scenario-list">
-                    {PAYMENT_SCENARIOS.map((item) => (
-                      <label
-                        key={item}
-                        className={`sim-scenario-item ${scenario === item ? 'is-selected' : ''}`}
-                      >
-                        <input
-                          type="radio"
-                          name="paymentScenario"
-                          value={item}
-                          checked={scenario === item}
-                          onChange={() => handleScenarioChange(item)}
-                        />
-                        <span>{formatPaymentScenarioLabel(item)}</span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
+                {!scenarioSelectionLocked ? (
+                  <fieldset className="sim-fieldset">
+                    <legend>2. Select payment outcome</legend>
+                    <div className="sim-scenario-list">
+                      {PAYMENT_SCENARIOS.map((item) => (
+                        <label
+                          key={item}
+                          className={`sim-scenario-item ${scenario === item ? 'is-selected' : ''}`}
+                        >
+                          <input
+                            type="radio"
+                            name="paymentScenario"
+                            value={item}
+                            checked={scenario === item}
+                            onChange={() => handleScenarioChange(item)}
+                          />
+                          <span>{formatPaymentScenarioLabel(item)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ) : null}
 
                 {activeSubmitError ? (
                   <p className="field-error" role="alert">
