@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import type { ApiSuccessResponse, UploadedFoodImageData } from '@sappbite/contracts';
 import { Router, type RequestHandler } from 'express';
 import multer, { MulterError } from 'multer';
@@ -113,10 +113,13 @@ export function createUploadsRouter(options: CreateUploadsRouterOptions): Router
     },
   );
 
-  router.get('/uploads/foods/:imageKey', async (req, res) => {
+  router.get('/uploads/foods/:imageKey', async (req, res, next) => {
     const rawKey = req.params['imageKey'];
     const imageKey = typeof rawKey === 'string' ? rawKey : '';
-    const { filePath, contentType, etag } = await statUploadedFoodImage(options.uploadDir, imageKey);
+    const { filePath, contentType, etag, sizeBytes } = await statUploadedFoodImage(
+      options.uploadDir,
+      imageKey,
+    );
 
     res.setHeader('ETag', etag);
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -129,10 +132,19 @@ export function createUploadsRouter(options: CreateUploadsRouterOptions): Router
       return;
     }
 
-    const buffer = await readFile(filePath);
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Length', String(buffer.length));
-    res.status(200).send(buffer);
+    res.setHeader('Content-Length', String(sizeBytes));
+    res.status(200);
+
+    const stream = createReadStream(filePath);
+    stream.on('error', (err) => {
+      if (!res.headersSent) {
+        next(err);
+      } else {
+        res.destroy(err);
+      }
+    });
+    stream.pipe(res);
   });
 
   return router;

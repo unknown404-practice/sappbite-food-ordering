@@ -314,6 +314,8 @@ export function isSafeImageKey(value: string): boolean {
 
 export function slugifyFoodName(name: string): string {
   return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -817,19 +819,36 @@ const dateFilterSchema = z
     'Date filter must be a valid YYYY-MM-DD date or an ISO-8601 UTC datetime.',
   );
 
-export const adminOrderListQuerySchema = orderListQuerySchema.extend({
-  paymentStatus: paymentStatusSchema.optional(),
-  search: z.string().trim().min(1).max(100).optional(),
-  dateFrom: dateFilterSchema.optional(),
-  dateTo: dateFilterSchema.optional(),
-  pageSize: z
-    .string()
-    .trim()
-    .regex(/^[1-9]\d{0,1}$/, 'pageSize must be between 1 and 50')
-    .transform((value) => Number.parseInt(value, 10))
-    .refine((value) => value >= 1 && value <= 50, 'pageSize must be between 1 and 50')
-    .default(20),
-});
+export const adminOrderListQuerySchema = orderListQuerySchema
+  .extend({
+    paymentStatus: paymentStatusSchema.optional(),
+    search: z.string().trim().min(1).max(100).optional(),
+    dateFrom: dateFilterSchema.optional(),
+    dateTo: dateFilterSchema.optional(),
+    pageSize: z
+      .string()
+      .trim()
+      .regex(/^[1-9]\d{0,1}$/, 'pageSize must be between 1 and 50')
+      .transform((value) => Number.parseInt(value, 10))
+      .refine((value) => value >= 1 && value <= 50, 'pageSize must be between 1 and 50')
+      .default(20),
+  })
+  .refine(
+    (data) => {
+      if (!data.dateFrom || !data.dateTo) {
+        return true;
+      }
+      const fromIso = isValidCalendarDate(data.dateFrom)
+        ? `${data.dateFrom}T00:00:00.000Z`
+        : data.dateFrom;
+      const toIso = isValidCalendarDate(data.dateTo) ? `${data.dateTo}T23:59:59.999Z` : data.dateTo;
+      return Date.parse(fromIso) <= Date.parse(toIso);
+    },
+    {
+      message: 'dateFrom must be less than or equal to dateTo.',
+      path: ['dateFrom'],
+    },
+  );
 
 export type AdminOrderListQuery = z.infer<typeof adminOrderListQuerySchema>;
 
@@ -977,9 +996,27 @@ export const paymentSimulationResponseSchema = apiSuccessSchema(paymentSimulatio
 export const paymentAttemptResponseSchema = apiSuccessSchema(paymentAttemptDtoSchema);
 export const orderPaymentHistoryResponseSchema = apiSuccessSchema(orderPaymentHistoryDataSchema);
 
-/** Normalizes order status history reasons (including legacy persisted entries) for clean UI display. */
-export function formatOrderStatusReason(reason: string): string {
-  const cleaned = reason
+/** Normalizes system-generated order status history reasons (including legacy persisted entries) without mutating admin notes. */
+export function formatOrderStatusReason(
+  reason: string,
+  actorRole?: OrderStatusHistoryEntryDto['actorRole'],
+): string {
+  const trimmed = reason.trim();
+  if (!trimmed) {
+    return 'Status updated';
+  }
+  if (actorRole === 'admin') {
+    return trimmed;
+  }
+  const isLegacySystemReason =
+    actorRole === 'system' ||
+    /^Order created awaiting simulated payment$/i.test(trimmed) ||
+    /^Simulated payment\b/i.test(trimmed) ||
+    /\s*[—–-]\s*no real money(?: was)? moved\.?$/i.test(trimmed);
+  if (!isLegacySystemReason) {
+    return trimmed;
+  }
+  const cleaned = trimmed
     .replace(/\s*[—–-]\s*no real money(?: was)? moved\.?/gi, '')
     .replace(/\b(?:simulated|synthetic|simulation|demo)\s+/gi, '')
     .replace(/\s{2,}/g, ' ')

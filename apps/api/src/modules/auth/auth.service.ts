@@ -32,6 +32,7 @@ export interface AuthSessionResult extends AuthSessionData {
 const ACTIVE_SESSION_FILTER = {
   $or: [{ revokedAt: { $exists: false } }, { revokedAt: null }],
 };
+const ROTATION_GRACE_WINDOW_MS = 10_000;
 
 interface LeanUserRecord extends UserDocument {
   _id: Types.ObjectId;
@@ -94,7 +95,7 @@ async function createSessionForUser(
   const refreshTokenHash = hashRefreshToken(refreshToken, tokenConfig.refreshSecret);
   const refreshExpiresAt = new Date(Date.now() + tokenConfig.refreshTtlDays * 24 * 60 * 60 * 1000);
 
-  await SessionModel.create({
+  const session = await SessionModel.create({
     userId: user._id,
     refreshTokenHash,
     ...(meta.userAgent ? { userAgent: meta.userAgent.slice(0, 512) } : {}),
@@ -103,7 +104,7 @@ async function createSessionForUser(
   });
 
   const { token: accessToken, expiresInSeconds } = signAccessToken(
-    { sub: user._id.toString(), role: user.role },
+    { sub: user._id.toString(), role: user.role, sid: session._id.toString() },
     tokenConfig,
   );
 
@@ -223,6 +224,16 @@ export async function refreshUserSession(
   }
 
   if (existingSession.revokedAt) {
+    const withinGraceWindow =
+      Boolean(existingSession.replacedBySessionId) &&
+      Date.now() - existingSession.revokedAt.getTime() <= ROTATION_GRACE_WINDOW_MS;
+    if (withinGraceWindow) {
+      throw new AppError(
+        401,
+        'SESSION_EXPIRED',
+        'Session already rotated. Please retry with the latest session.',
+      );
+    }
     await SessionModel.updateMany(
       { userId: existingSession.userId, ...ACTIVE_SESSION_FILTER },
       { $set: { revokedAt: new Date() } },
@@ -268,6 +279,17 @@ export async function refreshUserSession(
 
   if (!rotated) {
     await SessionModel.deleteOne({ _id: replacementSession._id });
+    const latestSession = await SessionModel.findById(existingSession._id).lean();
+    const withinGraceWindow =
+      Boolean(latestSession?.revokedAt && latestSession.replacedBySessionId) &&
+      Date.now() - (latestSession?.revokedAt?.getTime() ?? 0) <= ROTATION_GRACE_WINDOW_MS;
+    if (withinGraceWindow) {
+      throw new AppError(
+        401,
+        'SESSION_EXPIRED',
+        'Session already rotated. Please retry with the latest session.',
+      );
+    }
     await SessionModel.updateMany(
       { userId: existingSession.userId, ...ACTIVE_SESSION_FILTER },
       { $set: { revokedAt: new Date() } },
@@ -276,7 +298,7 @@ export async function refreshUserSession(
   }
 
   const { token: accessToken, expiresInSeconds } = signAccessToken(
-    { sub: user._id.toString(), role: user.role },
+    { sub: user._id.toString(), role: user.role, sid: replacementSession._id.toString() },
     tokenConfig,
   );
 

@@ -1,5 +1,5 @@
 import type { PaymentSimulationEventDto, PaymentStatus } from '@sappbite/contracts';
-import type { Types } from 'mongoose';
+import type { ClientSession, Types } from 'mongoose';
 import { PaymentSimulationEventModel } from '../../models/index.js';
 import { toPaymentSimulationEventDto } from '../../models/payment-simulation-event.model.js';
 
@@ -22,23 +22,32 @@ export interface RecordSimulationEventInput {
   result: string;
   diagnosticMessage: string;
   occurredAt?: Date;
+  session?: ClientSession | undefined;
 }
 
 export async function recordSimulationEventIdempotently(
   input: RecordSimulationEventInput,
 ): Promise<PaymentSimulationEventDto> {
   try {
-    const created = await PaymentSimulationEventModel.create({
-      eventKey: input.eventKey,
-      attemptId: input.attemptId,
-      orderId: input.orderId,
-      eventType: input.eventType,
-      previousStatus: input.previousStatus,
-      nextStatus: input.nextStatus,
-      result: input.result,
-      diagnosticMessage: input.diagnosticMessage,
-      occurredAt: input.occurredAt ?? new Date(),
-    });
+    const [created] = await PaymentSimulationEventModel.create(
+      [
+        {
+          eventKey: input.eventKey,
+          attemptId: input.attemptId,
+          orderId: input.orderId,
+          eventType: input.eventType,
+          previousStatus: input.previousStatus,
+          nextStatus: input.nextStatus,
+          result: input.result,
+          diagnosticMessage: input.diagnosticMessage,
+          occurredAt: input.occurredAt ?? new Date(),
+        },
+      ],
+      input.session ? { session: input.session } : undefined,
+    );
+    if (!created) {
+      throw new Error('Failed to create simulation event.');
+    }
     return toPaymentSimulationEventDto(created);
   } catch (error) {
     if (!isMongoDuplicateKeyError(error)) {

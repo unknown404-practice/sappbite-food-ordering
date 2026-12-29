@@ -1,9 +1,17 @@
 import type { Request, RequestHandler } from 'express';
 import { AppError } from './error-handler.js';
 
-interface RateLimitBucket {
+export interface RateLimitBucket {
   count: number;
   resetAtMs: number;
+}
+
+export interface RateLimitStore {
+  increment(
+    key: string,
+    windowMs: number,
+    nowMs: number,
+  ): Promise<RateLimitBucket> | RateLimitBucket;
 }
 
 export interface RateLimiterOptions {
@@ -12,6 +20,7 @@ export interface RateLimiterOptions {
   keyPrefix: string;
   keyGenerator?: (req: Request) => string;
   maxBuckets?: number;
+  store?: RateLimitStore;
 }
 
 export function createRateLimiter(options: RateLimiterOptions): RequestHandler {
@@ -26,32 +35,49 @@ export function createRateLimiter(options: RateLimiterOptions): RequestHandler {
     }
   }
 
-  return (req, res, next) => {
-    const nowMs = Date.now();
-    if (buckets.size >= maxBuckets) {
-      pruneExpired(nowMs);
-      if (buckets.size >= maxBuckets) {
-        const oldestKey = buckets.keys().next().value;
-        if (oldestKey !== undefined) {
-          buckets.delete(oldestKey);
-        }
+  function evictOldestUnblocked(): boolean {
+    for (const [key, bucket] of buckets) {
+      if (bucket.count <= options.maxRequests) {
+        buckets.delete(key);
+        return true;
       }
     }
+    return false;
+  }
 
+  return async (req, res, next) => {
+    const nowMs = Date.now();
     const clientKey = options.keyGenerator
       ? options.keyGenerator(req)
       : (req.ip ?? req.socket.remoteAddress ?? 'unknown');
     const bucketKey = `${options.keyPrefix}:${clientKey}`;
 
-    const existing = buckets.get(bucketKey);
     let bucket: RateLimitBucket;
-
-    if (!existing || existing.resetAtMs <= nowMs) {
-      bucket = { count: 1, resetAtMs: nowMs + options.windowMs };
-      buckets.set(bucketKey, bucket);
+    if (options.store) {
+      bucket = await options.store.increment(bucketKey, options.windowMs, nowMs);
     } else {
-      existing.count += 1;
-      bucket = existing;
+      const existing = buckets.get(bucketKey);
+      if (!existing || existing.resetAtMs <= nowMs) {
+        if (buckets.size >= maxBuckets) {
+          pruneExpired(nowMs);
+          if (buckets.size >= maxBuckets && !evictOldestUnblocked()) {
+            res.setHeader('Retry-After', '60');
+            next(
+              new AppError(
+                429,
+                'RATE_LIMIT_EXCEEDED',
+                'Too many requests. Please wait a moment and try again.',
+              ),
+            );
+            return;
+          }
+        }
+        bucket = { count: 1, resetAtMs: nowMs + options.windowMs };
+        buckets.set(bucketKey, bucket);
+      } else {
+        existing.count += 1;
+        bucket = existing;
+      }
     }
 
     const remaining = Math.max(0, options.maxRequests - bucket.count);

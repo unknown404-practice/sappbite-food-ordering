@@ -208,7 +208,13 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
       'sappbite_refresh',
     );
 
-    // Replay old cookie1 -> triggers reuse detection
+    // Age the revoked session past the 10s rotation grace window before replaying cookie1
+    await SessionModel.updateMany(
+      { replacedBySessionId: { $exists: true } },
+      { $set: { revokedAt: new Date(Date.now() - 15_000) } },
+    );
+
+    // Replay old cookie1 after grace window -> triggers reuse detection
     const replayRes = await request(app)
       .post('/api/v1/auth/refresh')
       .set('Cookie', [`sappbite_refresh=${cookie1}`]);
@@ -726,5 +732,160 @@ describe('Auth API, session rotation, RBAC, IDOR, and rate limiting', () => {
     expect(
       await UserModel.exists({ emailNormalized: 'blocked-prod-admin@example.com' }),
     ).toBeNull();
+  });
+
+  it('BUG-01: logout does not emit Clear-Site-Data and preserves sibling portal cookie', async () => {
+    const custReg = await request(app)
+      .post('/api/v1/auth/register')
+      .set('X-SappBite-Portal', 'storefront')
+      .send({
+        name: 'Portal Customer',
+        email: 'portal-cust@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(custReg.status).toBe(201);
+    const custCookie = extractCookieValue(
+      custReg.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+
+    const adminReg = await request(app)
+      .post('/api/v1/auth/admin/register')
+      .set('X-SappBite-Portal', 'admin')
+      .send({
+        name: 'Portal Admin',
+        email: 'portal-admin@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(adminReg.status).toBe(201);
+    const adminCookie = extractCookieValue(
+      adminReg.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_admin_refresh',
+    );
+
+    const logoutRes = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('X-SappBite-Portal', 'storefront')
+      .set('Cookie', [`sappbite_refresh=${custCookie}`, `sappbite_admin_refresh=${adminCookie}`]);
+
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers['clear-site-data']).toBeUndefined();
+
+    // Admin session remains valid
+    const adminRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('X-SappBite-Portal', 'admin')
+      .set('Cookie', [`sappbite_admin_refresh=${adminCookie}`]);
+    expect(adminRefresh.status).toBe(200);
+  });
+
+  it('BUG-02: concurrent refresh within grace window does not revoke replacement session', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      name: 'Grace User',
+      email: 'grace-user@example.com',
+      password: 'StrongPassword123',
+    });
+    const cookie1 = extractCookieValue(
+      reg.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+
+    const firstRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie1}`]);
+    expect(firstRefresh.status).toBe(200);
+    const cookie2 = extractCookieValue(
+      firstRefresh.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+
+    // Second concurrent tab retries with cookie1 within 10s grace window
+    const staleRetry = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie1}`]);
+    expect(staleRetry.status).toBe(401);
+    expect(apiErrorResponseSchema.parse(staleRetry.body).error.code).toBe('SESSION_EXPIRED');
+
+    // Replacement session cookie2 must still be valid
+    const nextRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [`sappbite_refresh=${cookie2}`]);
+    expect(nextRefresh.status).toBe(200);
+  });
+
+  it('BUG-04 & BUG-05: enforces production CSRF origin/portal checks and locks down dev admin registration', async () => {
+    const prodApp = createApp({
+      environment: 'production',
+      allowedOrigins: ['https://shop.sappbite.test', 'https://admin.sappbite.test'],
+      auth: {
+        accessSecret: 'prod-test-access-secret-min-32-characters',
+        issuer: 'sappbite-api',
+        audience: 'sappbite-clients',
+        accessTtlSeconds: 900,
+        refreshSecret: 'prod-test-refresh-secret-min-32-characters',
+        refreshTtlDays: 7,
+      },
+    });
+
+    const missingHeaders = await request(prodApp).post('/api/v1/auth/refresh');
+    expect(missingHeaders.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(missingHeaders.body).error.code).toBe('CSRF_ORIGIN_DENIED');
+
+    const devApp = createApp({
+      environment: 'development',
+      adminRegistrationInviteSecret: 'super-secret-invite-key-1234',
+      auth: {
+        accessSecret: 'dev-test-access-secret-min-32-characters',
+        issuer: 'sappbite-api',
+        audience: 'sappbite-clients',
+        accessTtlSeconds: 900,
+        refreshSecret: 'dev-test-refresh-secret-min-32-characters',
+        refreshTtlDays: 7,
+      },
+    });
+
+    const blockedDevAdmin = await request(devApp).post('/api/v1/auth/admin/register').send({
+      name: 'Dev Admin',
+      email: 'dev-admin@example.com',
+      password: 'StrongPassword123',
+    });
+    expect(blockedDevAdmin.status).toBe(403);
+    expect(apiErrorResponseSchema.parse(blockedDevAdmin.body).error.code).toBe(
+      'ADMIN_REGISTRATION_DISABLED',
+    );
+
+    const invitedDevAdmin = await request(devApp)
+      .post('/api/v1/auth/admin/register')
+      .set('x-admin-invite-secret', 'super-secret-invite-key-1234')
+      .send({
+        name: 'Dev Admin',
+        email: 'dev-admin@example.com',
+        password: 'StrongPassword123',
+      });
+    expect(invitedDevAdmin.status).toBe(201);
+  });
+
+  it('BUG-15: revokes access token immediately upon logout', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      name: 'Revoke Token User',
+      email: 'revoke-me@example.com',
+      password: 'StrongPassword123',
+    });
+    expect(reg.status).toBe(201);
+    const accessToken = authSessionResponseSchema.parse(reg.body).data.accessToken;
+    const refreshCookie = extractCookieValue(
+      reg.headers['set-cookie'] as unknown as string[] | undefined,
+      'sappbite_refresh',
+    );
+
+    const logoutRes = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Cookie', [`sappbite_refresh=${refreshCookie}`]);
+    expect(logoutRes.status).toBe(200);
+
+    const meAfterLogout = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(meAfterLogout.status).toBe(401);
   });
 });

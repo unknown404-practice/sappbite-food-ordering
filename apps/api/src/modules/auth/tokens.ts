@@ -14,6 +14,7 @@ export interface AuthTokenConfig {
 export interface AccessTokenClaims {
   sub: string;
   role: UserRole;
+  sid?: string;
   iss: string;
   aud: string;
   iat: number;
@@ -44,13 +45,14 @@ function decodeBase64UrlJson(segment: string): unknown {
 }
 
 export function signAccessToken(
-  payload: { sub: string; role: UserRole },
+  payload: { sub: string; role: UserRole; sid?: string },
   config: AuthTokenConfig,
   nowSeconds = Math.floor(Date.now() / 1000),
 ): { token: string; expiresInSeconds: number } {
   const claims: AccessTokenClaims = {
     sub: payload.sub,
     role: payload.role,
+    ...(payload.sid !== undefined ? { sid: payload.sid } : {}),
     iss: config.issuer,
     aud: config.audience,
     iat: nowSeconds,
@@ -116,6 +118,7 @@ export function verifyAccessToken(
 
   const sub = payload['sub'];
   const role = payload['role'];
+  const sid = payload['sid'];
   const iss = payload['iss'];
   const aud = payload['aud'];
   const iat = payload['iat'];
@@ -127,6 +130,7 @@ export function verifyAccessToken(
     sub.length === 0 ||
     typeof role !== 'string' ||
     !ALLOWED_ROLES.has(role) ||
+    (sid !== undefined && (typeof sid !== 'string' || sid.length === 0)) ||
     iss !== config.issuer ||
     aud !== config.audience ||
     typeof iat !== 'number' ||
@@ -146,6 +150,7 @@ export function verifyAccessToken(
   return {
     sub,
     role: role as UserRole,
+    ...(sid !== undefined ? { sid } : {}),
     iss,
     aud,
     iat,

@@ -1,7 +1,7 @@
 import type { UserRole } from '@sappbite/contracts';
 import type { Request, RequestHandler } from 'express';
 import { Types } from 'mongoose';
-import { UserModel } from '../models/index.js';
+import { SessionModel, UserModel } from '../models/index.js';
 import { verifyAccessToken, type AuthTokenConfig } from '../modules/auth/tokens.js';
 import { AppError } from './error-handler.js';
 
@@ -52,6 +52,21 @@ export function createRequireAuth(tokenConfig: AuthTokenConfig): RequestHandler 
       const user = await UserModel.findById(claims.sub).select('role isActive').lean();
       if (!user || !user.isActive) {
         throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
+      }
+
+      if (claims.sid !== undefined) {
+        if (!Types.ObjectId.isValid(claims.sid)) {
+          throw new AppError(401, 'UNAUTHORIZED', 'Authentication token is invalid or expired.');
+        }
+        const activeSession = await SessionModel.exists({
+          _id: claims.sid,
+          userId: claims.sub,
+          $or: [{ revokedAt: { $exists: false } }, { revokedAt: null }],
+          expiresAt: { $gt: new Date() },
+        });
+        if (!activeSession) {
+          throw new AppError(401, 'UNAUTHORIZED', 'Session has been revoked or expired.');
+        }
       }
 
       req.auth = {

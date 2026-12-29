@@ -25,6 +25,29 @@ export class ApiClientError extends Error {
 let inMemoryAccessToken: string | null = null;
 let authEpoch = 0;
 let refreshInFlight: Promise<AuthSessionData | null> | null = null;
+let lastCrossTabSession: { data: AuthSessionData; receivedAt: number } | null = null;
+
+const PORTAL_CHANNEL_NAME = 'sappbite_auth_admin';
+const PORTAL_LOCK_NAME = 'sappbite_refresh_admin';
+
+const authChannel: BroadcastChannel | null =
+  typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(PORTAL_CHANNEL_NAME) : null;
+
+if (authChannel) {
+  authChannel.addEventListener('message', (event: MessageEvent) => {
+    const msg = event.data as { type?: string; data?: AuthSessionData } | null;
+    if (!msg || typeof msg !== 'object') {
+      return;
+    }
+    if (msg.type === 'SESSION_REFRESHED' && msg.data?.accessToken) {
+      inMemoryAccessToken = msg.data.accessToken;
+      lastCrossTabSession = { data: msg.data, receivedAt: Date.now() };
+    } else if (msg.type === 'SESSION_CLEARED') {
+      inMemoryAccessToken = null;
+      lastCrossTabSession = null;
+    }
+  });
+}
 
 export function getAccessToken(): string | null {
   return inMemoryAccessToken;
@@ -34,6 +57,10 @@ export function setAccessToken(token: string | null): void {
   authEpoch += 1;
   refreshInFlight = null;
   inMemoryAccessToken = token;
+  if (token === null) {
+    lastCrossTabSession = null;
+    authChannel?.postMessage({ type: 'SESSION_CLEARED' });
+  }
 }
 
 function isValidAuthSessionPayload(raw: unknown): raw is ApiSuccessResponse<AuthSessionData> {
@@ -68,8 +95,16 @@ export async function refreshAccessSession(): Promise<AuthSessionData | null> {
   }
 
   const startEpoch = authEpoch;
-  let currentRefresh: Promise<AuthSessionData | null> | null = null;
-  currentRefresh = (async () => {
+  const runRefresh = async (): Promise<AuthSessionData | null> => {
+    if (
+      authEpoch === startEpoch &&
+      lastCrossTabSession &&
+      Date.now() - lastCrossTabSession.receivedAt < 5_000
+    ) {
+      inMemoryAccessToken = lastCrossTabSession.data.accessToken;
+      return lastCrossTabSession.data;
+    }
+
     try {
       const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
@@ -100,12 +135,24 @@ export async function refreshAccessSession(): Promise<AuthSessionData | null> {
       }
 
       inMemoryAccessToken = payload.data.accessToken;
+      lastCrossTabSession = { data: payload.data, receivedAt: Date.now() };
+      authChannel?.postMessage({ type: 'SESSION_REFRESHED', data: payload.data });
       return payload.data;
     } catch {
       if (authEpoch === startEpoch) {
         inMemoryAccessToken = null;
       }
       return null;
+    }
+  };
+
+  let currentRefresh: Promise<AuthSessionData | null> | null = null;
+  currentRefresh = (async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return await navigator.locks.request(PORTAL_LOCK_NAME, runRefresh);
+      }
+      return await runRefresh();
     } finally {
       if (refreshInFlight === currentRefresh) {
         refreshInFlight = null;
@@ -155,9 +202,15 @@ export async function apiRequest<TData>(
     });
   };
 
+  let didPreemptiveRefresh = false;
+  if (auth && !inMemoryAccessToken && retryOnUnauthorized) {
+    didPreemptiveRefresh = true;
+    await refreshAccessSession();
+  }
+
   let response = await execute();
 
-  if (response.status === 401 && retryOnUnauthorized) {
+  if (response.status === 401 && retryOnUnauthorized && !didPreemptiveRefresh) {
     const refreshed = await refreshAccessSession();
     if (refreshed) {
       response = await execute();

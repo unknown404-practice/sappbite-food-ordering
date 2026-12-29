@@ -63,6 +63,44 @@ export function OrderDetailPage() {
     return () => controller.abort();
   }, [orderId, reloadSeq]);
 
+  const orderStatus = order?.orderStatus;
+  const loadedOrderId = order?.id;
+
+  useEffect(() => {
+    if (
+      !orderId ||
+      loadedOrderId !== orderId ||
+      orderStatus === undefined ||
+      orderStatus === 'DELIVERED' ||
+      orderStatus === 'CANCELLED'
+    ) {
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    const intervalId = window.setInterval(() => {
+      void apiRequest<OrderDto>(`/orders/${encodeURIComponent(orderId)}`, {
+        auth: true,
+        signal: controller.signal,
+      })
+        .then((data) => {
+          if (active && !controller.signal.aborted) {
+            setOrder(data);
+          }
+        })
+        .catch(() => {
+          // Ignore transient background poll errors
+        });
+    }, 15_000);
+
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearInterval(intervalId);
+    };
+  }, [orderId, loadedOrderId, orderStatus]);
+
   if (!orderId) {
     return (
       <ErrorState title="Unable to load order" message="Missing order ID." onRetry={retryLoad} />
@@ -99,9 +137,14 @@ export function OrderDetailPage() {
           <h1>{order.orderNumber}</h1>
           <p className="order-date">Placed on {formatOrderTimestamp(order.createdAt)}</p>
         </div>
-        <Link className="btn btn-secondary btn-sm" to="/orders">
-          All orders
-        </Link>
+        <div className="order-header-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={retryLoad}>
+            Refresh status
+          </button>
+          <Link className="btn btn-secondary btn-sm" to="/orders">
+            All orders
+          </Link>
+        </div>
       </div>
 
       <div className="order-status-strip">
@@ -243,7 +286,9 @@ export function OrderDetailPage() {
                     <span className="timeline-time">{formatOrderTimestamp(entry.changedAt)}</span>
                   </div>
                   {entry.reason ? (
-                    <p className="timeline-reason">{formatOrderStatusReason(entry.reason)}</p>
+                    <p className="timeline-reason">
+                      {formatOrderStatusReason(entry.reason, entry.actorRole)}
+                    </p>
                   ) : null}
                 </li>
               ))}

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { isSafeImageKey, type UploadedFoodImageData } from '@sappbite/contracts';
 import sharp from 'sharp';
 import { AppError } from '../../middleware/error-handler.js';
+import { FoodModel, OrderModel } from '../../models/index.js';
 
 export type DetectedImageSignature = 'jpeg' | 'png' | 'webp';
 
@@ -169,6 +170,7 @@ export interface LoadedFoodImageMeta {
   filePath: string;
   contentType: string;
   etag: string;
+  sizeBytes: number;
 }
 
 export async function statUploadedFoodImage(
@@ -194,7 +196,7 @@ export async function statUploadedFoodImage(
   }
 
   const etag = `"${fileStats.size}-${Math.trunc(fileStats.mtimeMs)}"`;
-  return { filePath, contentType, etag };
+  return { filePath, contentType, etag, sizeBytes: fileStats.size };
 }
 
 export interface LoadedFoodImage {
@@ -225,4 +227,85 @@ export async function removeUploadedFoodImageIfExists(
   } catch {
     // Ignore missing files or non-deletable paths
   }
+}
+
+export interface OrphanCleanupOptions {
+  maxAgeMs?: number;
+  nowMs?: number;
+  isReferenced?: (imageKey: string) => Promise<boolean>;
+}
+
+export interface OrphanCleanupResult {
+  deleted: string[];
+  skipped: number;
+}
+
+export async function cleanupOrphanedFoodImages(
+  uploadDir: string,
+  options: OrphanCleanupOptions = {},
+): Promise<OrphanCleanupResult> {
+  const maxAgeMs = options.maxAgeMs ?? 24 * 60 * 60 * 1000;
+  const nowMs = options.nowMs ?? Date.now();
+  const uploadRoot = resolve(uploadDir);
+
+  let entries;
+  try {
+    entries = await readdir(uploadRoot, { withFileTypes: true });
+  } catch {
+    return { deleted: [], skipped: 0 };
+  }
+
+  const isReferenced =
+    options.isReferenced ??
+    (async (imageKey: string) => {
+      const [inFood, inOrder] = await Promise.all([
+        FoodModel.exists({ imageKey }),
+        OrderModel.exists({ 'items.imageKey': imageKey }),
+      ]);
+      return Boolean(inFood || inOrder);
+    });
+
+  const deleted: string[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!entry.isFile() || !isSafeImageKey(entry.name) || !extname(entry.name)) {
+      skipped += 1;
+      continue;
+    }
+
+    const filePath = resolveSafeUploadFilePath(uploadRoot, entry.name);
+    let fileStats;
+    try {
+      fileStats = await lstat(filePath);
+    } catch {
+      skipped += 1;
+      continue;
+    }
+
+    if (fileStats.isSymbolicLink() || !fileStats.isFile()) {
+      skipped += 1;
+      continue;
+    }
+
+    if (nowMs - fileStats.mtimeMs < maxAgeMs) {
+      skipped += 1;
+      continue;
+    }
+
+    const referenced = await isReferenced(entry.name);
+    if (referenced) {
+      skipped += 1;
+      continue;
+    }
+
+    try {
+      await unlink(filePath);
+      deleted.push(entry.name);
+    } catch {
+      skipped += 1;
+    }
+  }
+
+  return { deleted, skipped };
 }

@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/|favicon\\.svg|apple-touch-icon\\.png|sappbite-logo\\.webp).*)",
       "destination": "/index.html"
     }
   ],

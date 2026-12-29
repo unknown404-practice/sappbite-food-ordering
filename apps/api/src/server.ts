@@ -4,6 +4,7 @@ import { bootstrapDotenv, loadEnv, resolveUploadDir } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './infrastructure/database.js';
 import { createLogger } from './infrastructure/logger.js';
 import { ensureModelIndexes } from './models/index.js';
+import { cleanupOrphanedFoodImages } from './modules/uploads/uploads.service.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -70,12 +71,27 @@ async function start(): Promise<void> {
     return;
   }
 
+  const resolvedUploadDir = resolveUploadDir(env.UPLOAD_DIR);
+  void cleanupOrphanedFoodImages(resolvedUploadDir)
+    .then((result) => {
+      if (result.deleted.length > 0) {
+        logger.info({ deletedCount: result.deleted.length }, 'Cleaned up orphaned upload files.');
+      }
+    })
+    .catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : 'Unknown cleanup error';
+      logger.warn({ errMessage: message }, 'Orphaned upload cleanup failed.');
+    });
+
   const app = createApp({
     environment: env.NODE_ENV,
     allowedOrigins: [env.STOREFRONT_ORIGIN, env.ADMIN_ORIGIN],
     logger,
     uploadDir: resolveUploadDir(env.UPLOAD_DIR),
     maxUploadBytes: env.MAX_UPLOAD_BYTES,
+    ...(env.ADMIN_REGISTRATION_INVITE_SECRET
+      ? { adminRegistrationInviteSecret: env.ADMIN_REGISTRATION_INVITE_SECRET }
+      : {}),
     paymentSimulator: {
       enabled: env.PAYMENT_SIMULATOR_ENABLED,
       allowScenarioSelection: env.PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION,

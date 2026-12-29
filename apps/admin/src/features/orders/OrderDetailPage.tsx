@@ -83,6 +83,8 @@ export function OrderDetailPage() {
   const [busy, setBusy] = useState(false);
   const [resolveOutcome, setResolveOutcome] = useState<PaymentResolveOutcome>('APPROVE');
   const [resolveReason, setResolveReason] = useState('');
+  const [statusReason, setStatusReason] = useState('');
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const actionInFlightRef = useRef(false);
 
@@ -175,8 +177,15 @@ export function OrderDetailPage() {
     setActionError(null);
     setActionSuccess(null);
     try {
-      const updated = await updateAdminOrderStatus(order.id, nextStatus);
+      const trimmedReason = statusReason.trim();
+      const updated = await updateAdminOrderStatus(
+        order.id,
+        nextStatus,
+        trimmedReason ? trimmedReason : undefined,
+      );
       setOrder(updated);
+      setStatusReason('');
+      setConfirmingCancel(false);
       setActionSuccess({
         orderId: order.id,
         message: `Order status updated to ${updated.orderStatus}.`,
@@ -284,18 +293,65 @@ export function OrderDetailPage() {
           ) : null}
 
           {allowedTransitions.length > 0 ? (
-            <div className="admin-transition-actions">
-              {allowedTransitions.map((nextStatus) => (
-                <button
-                  key={nextStatus}
-                  type="button"
-                  className={nextStatus === 'CANCELLED' ? 'btn-danger' : 'btn-primary'}
-                  disabled={busy}
-                  onClick={() => void handleStatusTransition(nextStatus)}
-                >
-                  Move to {nextStatus}
-                </button>
-              ))}
+            <div className="admin-transition-controls">
+              <div className="sim-resolver-controls">
+                <label htmlFor="status-reason">Audit Reason (optional)</label>
+                <input
+                  id="status-reason"
+                  type="text"
+                  maxLength={240}
+                  value={statusReason}
+                  placeholder="Optional status transition note"
+                  onChange={(e) => setStatusReason(e.target.value)}
+                />
+              </div>
+              <div className="admin-transition-actions">
+                {allowedTransitions.map((nextStatus) =>
+                  nextStatus === 'CANCELLED' ? (
+                    confirmingCancel ? (
+                      <div key={nextStatus} className="admin-cancel-confirm" role="alert">
+                        <span>Confirm order cancellation?</span>
+                        <button
+                          type="button"
+                          className="btn-danger"
+                          disabled={busy}
+                          onClick={() => void handleStatusTransition('CANCELLED')}
+                        >
+                          Confirm Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={busy}
+                          onClick={() => setConfirmingCancel(false)}
+                        >
+                          Keep Order
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        key={nextStatus}
+                        type="button"
+                        className="btn-danger"
+                        disabled={busy}
+                        onClick={() => setConfirmingCancel(true)}
+                      >
+                        Move to CANCELLED
+                      </button>
+                    )
+                  ) : (
+                    <button
+                      key={nextStatus}
+                      type="button"
+                      className="btn-primary"
+                      disabled={busy}
+                      onClick={() => void handleStatusTransition(nextStatus)}
+                    >
+                      Move to {nextStatus}
+                    </button>
+                  ),
+                )}
+              </div>
             </div>
           ) : (
             <p className="admin-subtitle">No further fulfillment transitions available.</p>
@@ -420,6 +476,12 @@ export function OrderDetailPage() {
                 {order.deliveryAddress.postalCode}
               </dd>
             </div>
+            {order.deliveryAddress.instructions ? (
+              <div>
+                <dt>Instructions</dt>
+                <dd>{order.deliveryAddress.instructions}</dd>
+              </div>
+            ) : null}
           </dl>
         </div>
       </div>
@@ -472,7 +534,9 @@ export function OrderDetailPage() {
               <strong>{entry.toStatus}</strong> · {entry.actorRole} ·{' '}
               {new Date(entry.changedAt).toLocaleString('en-IN')}
               {entry.reason ? (
-                <p className="admin-subtitle">{formatOrderStatusReason(entry.reason)}</p>
+                <p className="admin-subtitle">
+                  {formatOrderStatusReason(entry.reason, entry.actorRole)}
+                </p>
               ) : null}
             </li>
           ))}

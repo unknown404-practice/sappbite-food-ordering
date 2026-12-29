@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
   API_PREFIX,
   adminRegisterRequestSchema,
@@ -78,17 +79,27 @@ function getRequestOriginOrRefererOrigin(req: Request): {
   }
 }
 
-function assertCookieCsrfOrigin(req: Request, allowedOrigins?: ReadonlySet<string>): void {
-  if (req.get('origin')?.trim()) {
-    // CORS middleware already validates Origin against allowedOrigins.
-    return;
-  }
+function assertCookieCsrfOrigin(
+  req: Request,
+  environment: 'development' | 'test' | 'production',
+  allowedOrigins?: ReadonlySet<string>,
+): void {
+  const originHeader = req.get('origin')?.trim();
   const { origin, invalidReferer } = getRequestOriginOrRefererOrigin(req);
   if (invalidReferer) {
     throw new AppError(403, 'CSRF_ORIGIN_DENIED', 'Cross-origin request denied.');
   }
   if (origin && allowedOrigins && !allowedOrigins.has(origin)) {
     throw new AppError(403, 'CSRF_ORIGIN_DENIED', 'Cross-origin request denied.');
+  }
+  if (environment === 'production') {
+    const portalHeader = req.get('x-sappbite-portal')?.trim().toLowerCase();
+    if (portalHeader !== 'storefront' && portalHeader !== 'admin') {
+      throw new AppError(403, 'CSRF_ORIGIN_DENIED', 'Missing or invalid portal header.');
+    }
+    if (!originHeader && !origin) {
+      throw new AppError(403, 'CSRF_ORIGIN_DENIED', 'Missing Origin or Referer header.');
+    }
   }
 }
 
@@ -223,6 +234,7 @@ function getClientMetadata(req: Request): SessionClientMetadata {
 export interface CreateAuthRouterOptions {
   environment: 'development' | 'test' | 'production';
   allowAdminSelfRegistration?: boolean;
+  adminRegistrationInviteSecret?: string;
   storefrontOrigin?: string;
   adminOrigin?: string;
   allowedOrigins?: ReadonlySet<string>;
@@ -311,12 +323,21 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
 
   router.post('/auth/admin/register', adminRegisterLimiter, async (req, res) => {
     const adminSelfRegisterAllowed =
-      options.allowAdminSelfRegistration ?? options.environment !== 'production';
-    if (!adminSelfRegisterAllowed) {
+      options.allowAdminSelfRegistration ?? options.environment === 'test';
+    const inviteSecret = options.adminRegistrationInviteSecret;
+    const providedInviteSecret = req.get('x-admin-invite-secret');
+    const hasValidInvite =
+      typeof inviteSecret === 'string' &&
+      inviteSecret.length > 0 &&
+      typeof providedInviteSecret === 'string' &&
+      providedInviteSecret.length === inviteSecret.length &&
+      timingSafeEqual(Buffer.from(providedInviteSecret), Buffer.from(inviteSecret));
+
+    if (!adminSelfRegisterAllowed && !hasValidInvite) {
       throw new AppError(
         403,
         'ADMIN_REGISTRATION_DISABLED',
-        'Self-service admin registration is disabled in production.',
+        'Self-service admin registration is disabled.',
       );
     }
 
@@ -396,7 +417,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   router.post('/auth/refresh', refreshLimiter, async (req, res) => {
-    assertCookieCsrfOrigin(req, options.allowedOrigins);
+    assertCookieCsrfOrigin(req, options.environment, options.allowedOrigins);
     const cookieName = resolveRefreshCookieName(req, portalOptions);
     const refreshToken = getRefreshCookie(req, cookieName);
     try {
@@ -427,19 +448,17 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
       res.status(200).json(payload);
     } catch (error) {
       clearRefreshCookie(res, cookieName, options.environment);
-      res.setHeader('Clear-Site-Data', '"cookies", "storage"');
       throw error;
     }
   });
 
   router.post('/auth/logout', logoutLimiter, async (req, res) => {
-    assertCookieCsrfOrigin(req, options.allowedOrigins);
+    assertCookieCsrfOrigin(req, options.environment, options.allowedOrigins);
     const cookieName = resolveRefreshCookieName(req, portalOptions);
     const refreshToken = getRefreshCookie(req, cookieName);
     const data = await logoutUserSession(refreshToken, options.tokenConfig);
 
     clearRefreshCookie(res, cookieName, options.environment);
-    res.setHeader('Clear-Site-Data', '"cookies", "storage"');
 
     const payload: ApiSuccessResponse<LogoutData> = {
       success: true,

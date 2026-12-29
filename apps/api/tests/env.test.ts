@@ -25,6 +25,7 @@ describe('API runtime env validation', () => {
       REFRESH_TOKEN_TTL_DAYS: 7,
       SEED_ADMIN_EMAIL: undefined,
       SEED_ADMIN_PASSWORD: undefined,
+      ADMIN_REGISTRATION_INVITE_SECRET: undefined,
       STOREFRONT_ORIGIN: 'http://localhost:5174',
       ADMIN_ORIGIN: 'http://localhost:5175',
       UPLOAD_DIR: 'uploads',
@@ -69,6 +70,7 @@ describe('API runtime env validation', () => {
       REFRESH_TOKEN_TTL_DAYS: 14,
       SEED_ADMIN_EMAIL: undefined,
       SEED_ADMIN_PASSWORD: undefined,
+      ADMIN_REGISTRATION_INVITE_SECRET: undefined,
       STOREFRONT_ORIGIN: 'https://sappbite.example.com',
       ADMIN_ORIGIN: 'https://admin.sappbite.example.com',
       UPLOAD_DIR: 'uploads',
@@ -86,8 +88,14 @@ describe('API runtime env validation', () => {
     expect(() => loadEnv({ MONGODB_URI: '   ' })).toThrow('MONGODB_URI');
   });
 
-  it('rejects disabling the internal payment simulator or enabling scenario selection in production', () => {
-    expect(() => loadEnv({ ...BASE_VALID_ENV, PAYMENT_SIMULATOR_ENABLED: 'false' })).toThrow(
+  it('supports toggling PAYMENT_SIMULATOR_ENABLED and rejects scenario selection in production', () => {
+    expect(
+      loadEnv({ ...BASE_VALID_ENV, PAYMENT_SIMULATOR_ENABLED: 'true' }).PAYMENT_SIMULATOR_ENABLED,
+    ).toBe(true);
+    expect(
+      loadEnv({ ...BASE_VALID_ENV, PAYMENT_SIMULATOR_ENABLED: 'false' }).PAYMENT_SIMULATOR_ENABLED,
+    ).toBe(false);
+    expect(() => loadEnv({ ...BASE_VALID_ENV, PAYMENT_SIMULATOR_ENABLED: 'invalid' })).toThrow(
       'PAYMENT_SIMULATOR_ENABLED',
     );
     expect(() =>

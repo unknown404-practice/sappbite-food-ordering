@@ -23,7 +23,8 @@ RUN npm run build -w @sappbite/contracts && npm run build -w @sappbite/storefron
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 
-COPY apps/storefront/nginx.conf /etc/nginx/conf.d/default.conf
+ENV API_ORIGIN="http://localhost:4001 http://127.0.0.1:4001"
+COPY apps/storefront/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/apps/storefront/dist /usr/share/nginx/html
 
 EXPOSE 8080

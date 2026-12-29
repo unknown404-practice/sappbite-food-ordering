@@ -34,6 +34,7 @@ export interface CreateAppOptions {
   logger?: Logger;
   auth?: AuthTokenConfig;
   authRateLimitMax?: CreateAuthRouterOptions['rateLimitMax'];
+  adminRegistrationInviteSecret?: string;
   uploadDir?: string;
   maxUploadBytes?: number;
   paymentSimulator?: PaymentSimulatorConfig;
@@ -117,6 +118,13 @@ export function createApp(options: CreateAppOptions): Express {
         'Idempotency-Key',
         'X-SappBite-Portal',
       ],
+      exposedHeaders: [
+        'X-Request-Id',
+        'RateLimit-Limit',
+        'RateLimit-Remaining',
+        'RateLimit-Reset',
+        'Retry-After',
+      ],
     }),
   );
 
@@ -154,6 +162,9 @@ export function createApp(options: CreateAppOptions): Express {
       ...(options.allowedOrigins?.[1] ? { adminOrigin: options.allowedOrigins[1] } : {}),
       allowedOrigins: allowedOriginSet,
       tokenConfig: authConfig,
+      ...(options.adminRegistrationInviteSecret
+        ? { adminRegistrationInviteSecret: options.adminRegistrationInviteSecret }
+        : {}),
       ...(options.authRateLimitMax ? { rateLimitMax: options.authRateLimitMax } : {}),
     }),
   );

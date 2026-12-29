@@ -77,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         retryOnUnauthorized: false,
       });
       if (sessionEpochRef.current !== startEpoch) {
+        await clearSessionOnServer();
         return data.user;
       }
       if (data.user.role !== 'customer') {
@@ -109,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         retryOnUnauthorized: false,
       });
       if (sessionEpochRef.current !== startEpoch) {
+        await clearSessionOnServer();
         return data.user;
       }
       if (data.user.role !== 'customer') {

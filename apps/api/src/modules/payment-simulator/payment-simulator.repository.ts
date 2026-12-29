@@ -5,7 +5,7 @@ import {
   type PaymentScenario,
   type PaymentStatus,
 } from '@sappbite/contracts';
-import type { Types } from 'mongoose';
+import type { ClientSession, Types } from 'mongoose';
 import {
   OrderModel,
   PaymentAttemptModel,
@@ -125,6 +125,7 @@ export async function transitionAttemptStatus(input: {
   toStatus: PaymentStatus;
   resolvedAt?: Date;
   unsetResolvedAt?: boolean;
+  session?: ClientSession | undefined;
 }): Promise<PaymentAttemptDtoSource | null> {
   const update: Record<string, unknown> = {
     $set: {
@@ -136,7 +137,7 @@ export async function transitionAttemptStatus(input: {
   return PaymentAttemptModel.findOneAndUpdate(
     { _id: input.attemptId, status: input.fromStatus },
     update,
-    { returnDocument: 'after' },
+    { returnDocument: 'after', ...(input.session ? { session: input.session } : {}) },
   )
     .lean()
     .exec();
@@ -152,6 +153,7 @@ export async function updateOrderAfterSimulation(input: {
   actorId?: Types.ObjectId;
   reason: string;
   changedAt: Date;
+  session?: ClientSession | undefined;
 }): Promise<OrderDtoSource | null> {
   const filter: Record<string, unknown> = {
     _id: input.orderId,
@@ -181,7 +183,7 @@ export async function updateOrderAfterSimulation(input: {
           },
         },
       },
-      { returnDocument: 'after' },
+      { returnDocument: 'after', ...(input.session ? { session: input.session } : {}) },
     )
       .lean()
       .exec();
@@ -195,7 +197,7 @@ export async function updateOrderAfterSimulation(input: {
         latestPaymentAttemptId: input.attemptId,
       },
     },
-    { returnDocument: 'after' },
+    { returnDocument: 'after', ...(input.session ? { session: input.session } : {}) },
   )
     .lean()
     .exec();

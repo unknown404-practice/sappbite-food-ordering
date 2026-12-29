@@ -325,6 +325,7 @@ describe('@sappbite/contracts', () => {
     expect(resolveFoodImageUrl('../secret.png', 'http://localhost:4001/api/v1')).toBe('');
 
     expect(slugifyFoodName('  Peri Peri Paneer Roll!  ')).toBe('peri-peri-paneer-roll');
+    expect(slugifyFoodName('Crème Brûlée Tart')).toBe('creme-brulee-tart');
   });
 
   it('validates admin food create, update, availability, query, upload, and dashboard schemas', () => {
@@ -644,15 +645,21 @@ describe('@sappbite/contracts', () => {
     ).toBe(true);
   });
 
-  it('rejects impossible calendar dates in adminOrderListQuerySchema while accepting valid dates', () => {
+  it('rejects impossible calendar dates and inverted date ranges in adminOrderListQuerySchema', () => {
     expect(
       adminOrderListQuerySchema.safeParse({ dateFrom: '2026-02-28', dateTo: '2026-12-31' }).success,
     ).toBe(true);
+    expect(
+      adminOrderListQuerySchema.safeParse({ dateFrom: '2026-12-20', dateTo: '2026-12-20' }).success,
+    ).toBe(true);
+    expect(
+      adminOrderListQuerySchema.safeParse({ dateFrom: '2026-12-25', dateTo: '2026-12-20' }).success,
+    ).toBe(false);
     expect(adminOrderListQuerySchema.safeParse({ dateFrom: '2026-02-30' }).success).toBe(false);
     expect(adminOrderListQuerySchema.safeParse({ dateTo: '2026-99-99' }).success).toBe(false);
   });
 
-  it('normalizes legacy simulation/synthetic timeline reasons for UI display', () => {
+  it('normalizes legacy system timeline reasons without mutating custom admin notes', () => {
     expect(formatOrderStatusReason('Order created awaiting simulated payment')).toBe(
       'Order created awaiting payment',
     );
@@ -663,6 +670,12 @@ describe('@sappbite/contracts', () => {
     ).toBe('Payment succeeded (SIM-20261225-07EF729DA2)');
     expect(formatOrderStatusReason('Admin updated order status from READY to DELIVERED')).toBe(
       'Admin updated order status from READY to DELIVERED',
+    );
+    expect(formatOrderStatusReason('Customer requested demo tasting', 'admin')).toBe(
+      'Customer requested demo tasting',
+    );
+    expect(formatOrderStatusReason('Simulated refund issued manually', 'admin')).toBe(
+      'Simulated refund issued manually',
     );
   });
 });

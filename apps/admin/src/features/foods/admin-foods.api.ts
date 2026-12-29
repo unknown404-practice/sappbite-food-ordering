@@ -92,11 +92,11 @@ export async function deleteOrArchiveAdminFood(id: string): Promise<DeleteFoodDa
 }
 
 export function parseRupeesToPaise(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) {
+  const cleaned = raw.replace(/[₹,\s]/g, '').trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) {
     return null;
   }
-  const [wholePart = '0', fracPart = ''] = trimmed.split('.');
+  const [wholePart = '0', fracPart = ''] = cleaned.split('.');
   const paddedFrac = (fracPart + '00').slice(0, 2);
   const paise = Number.parseInt(wholePart, 10) * 100 + Number.parseInt(paddedFrac, 10);
   if (!Number.isSafeInteger(paise) || paise < 100 || paise > 10_000_000) {

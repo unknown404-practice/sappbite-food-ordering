@@ -79,6 +79,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       });
 
       if (sessionEpochRef.current !== startEpoch) {
+        await clearSessionOnServer();
         return data.user;
       }
 
@@ -114,6 +115,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       });
 
       if (sessionEpochRef.current !== startEpoch) {
+        await clearSessionOnServer();
         return data.user;
       }
 

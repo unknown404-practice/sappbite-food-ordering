@@ -1,4 +1,5 @@
 import {
+  CART_MAX_ITEM_QUANTITY,
   FOOD_CATEGORIES,
   type FoodCategory,
   type FoodDto,
@@ -78,6 +79,14 @@ export function MenuPage() {
     [activeCategory, activeSearch, availableOnly],
   );
 
+  const initialQueryString = buildQueryString(1);
+  const [prevQueryString, setPrevQueryString] = useState(initialQueryString);
+  if (initialQueryString !== prevQueryString) {
+    setPrevQueryString(initialQueryString);
+    setLoading(true);
+    setError(null);
+  }
+
   const fetchFoods = useCallback(
     async (page: number, append: boolean) => {
       const seq = ++requestSeqRef.current;
@@ -93,7 +102,13 @@ export function MenuPage() {
         if (requestSeqRef.current !== seq) {
           return;
         }
-        setItems((prev) => (append ? [...prev, ...data.items] : data.items));
+        setItems((prev) => {
+          if (!append) {
+            return data.items;
+          }
+          const seen = new Set(prev.map((item) => item.id));
+          return [...prev, ...data.items.filter((item) => !seen.has(item.id))];
+        });
         setPagination(data.pagination);
       } catch (err) {
         if (requestSeqRef.current !== seq) {
@@ -389,8 +404,8 @@ export function MenuPage() {
                 <button
                   type="button"
                   className="qty-btn"
-                  disabled={quickViewQty >= 10 || !quickViewFood.isAvailable}
-                  onClick={() => setQuickViewQty((q) => Math.min(10, q + 1))}
+                  disabled={quickViewQty >= CART_MAX_ITEM_QUANTITY || !quickViewFood.isAvailable}
+                  onClick={() => setQuickViewQty((q) => Math.min(CART_MAX_ITEM_QUANTITY, q + 1))}
                   aria-label="Increase quantity"
                 >
                   +

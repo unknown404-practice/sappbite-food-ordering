@@ -98,6 +98,7 @@ const envSchema = z
       .default(7),
     SEED_ADMIN_EMAIL: z.string().trim().optional(),
     SEED_ADMIN_PASSWORD: z.string().optional(),
+    ADMIN_REGISTRATION_INVITE_SECRET: z.string().trim().min(16).optional(),
     STOREFRONT_ORIGIN: z
       .string()
       .trim()
@@ -124,12 +125,7 @@ const envSchema = z
         'MAX_UPLOAD_BYTES must be between 1024 and 20971520 bytes.',
       )
       .default(5_242_880),
-    PAYMENT_SIMULATOR_ENABLED: z
-      .string()
-      .trim()
-      .default('true')
-      .refine((value) => value === 'true', 'PAYMENT_SIMULATOR_ENABLED must be true.')
-      .transform(() => true as const),
+    PAYMENT_SIMULATOR_ENABLED: booleanFlagSchema.default(true),
     PAYMENT_SIMULATOR_ALLOW_SCENARIO_SELECTION: booleanFlagSchema.default(true),
     PAYMENT_SIMULATOR_DEFAULT_SCENARIO: z.enum(PAYMENT_SCENARIOS).default('APPROVE'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
@@ -218,6 +214,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): RuntimeEnv {
     REFRESH_TOKEN_TTL_DAYS: source['REFRESH_TOKEN_TTL_DAYS'],
     SEED_ADMIN_EMAIL: source['SEED_ADMIN_EMAIL'],
     SEED_ADMIN_PASSWORD: resolveSecretValue(source, 'SEED_ADMIN_PASSWORD'),
+    ADMIN_REGISTRATION_INVITE_SECRET: resolveSecretValue(
+      source,
+      'ADMIN_REGISTRATION_INVITE_SECRET',
+    ),
     STOREFRONT_ORIGIN: source['STOREFRONT_ORIGIN'],
     ADMIN_ORIGIN: source['ADMIN_ORIGIN'],
     UPLOAD_DIR: source['UPLOAD_DIR'],

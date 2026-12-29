@@ -8,6 +8,7 @@ import {
   type UserRole,
 } from '@sappbite/contracts';
 import { Types } from 'mongoose';
+import { withOptionalTransaction } from '../../infrastructure/transactions.js';
 import { isMongoDuplicateKeyError, parseWithSchema } from '../../lib/validation.js';
 import { AppError } from '../../middleware/error-handler.js';
 import { toOrderDto } from '../../models/order.model.js';
@@ -48,17 +49,35 @@ function generateAttemptReference(now = new Date()): string {
 async function buildIdempotentResult(
   attempt: NonNullable<Awaited<ReturnType<typeof findAttemptByIdempotency>>>,
 ): Promise<PaymentSimulationResultDto> {
-  const [order, events] = await Promise.all([
+  const [order, existingEvents] = await Promise.all([
     findOrderById(attempt.orderId),
     listEventsByAttemptId(attempt._id),
   ]);
   if (!order) {
     throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.');
   }
+
+  let events = existingEvents.map(toPaymentSimulationEventDto);
+  if (events.length === 0 && attempt.status !== 'SIMULATED_PENDING') {
+    const transition = resolveScenarioTransition(attempt.scenario);
+    const backfilledEvent = await recordSimulationEventIdempotently({
+      eventKey: `evt_${attempt.attemptReference}_${attempt.status}`,
+      attemptId: attempt._id,
+      orderId: attempt.orderId,
+      eventType: transition.eventType,
+      previousStatus: 'SIMULATED_PENDING',
+      nextStatus: attempt.status,
+      result: transition.resultCode,
+      diagnosticMessage: transition.diagnosticMessage,
+      occurredAt: attempt.resolvedAt ?? attempt.updatedAt,
+    });
+    events = [backfilledEvent];
+  }
+
   return {
     attempt: toPaymentAttemptDto(attempt),
     order: toOrderDto(order),
-    events: events.map(toPaymentSimulationEventDto),
+    events,
     isSimulated: true,
     provider: SIMULATION_PROVIDER,
     paymentNotice: SIMULATION_NOTICE,
@@ -351,69 +370,78 @@ export async function executePaymentSimulation(
   const now = new Date();
   const transition = resolveScenarioTransition(effectiveScenario);
 
-  const transitionedAttempt = await transitionAttemptStatus({
-    attemptId: pendingAttempt._id,
-    fromStatus: 'SIMULATED_PENDING',
-    toStatus: transition.nextStatus,
-    ...(transition.isTerminal ? { resolvedAt: now } : {}),
+  return withOptionalTransaction(async (session) => {
+    const transitionedAttempt = await transitionAttemptStatus({
+      attemptId: pendingAttempt._id,
+      fromStatus: 'SIMULATED_PENDING',
+      toStatus: transition.nextStatus,
+      ...(transition.isTerminal ? { resolvedAt: now } : {}),
+      session,
+    });
+
+    if (!transitionedAttempt) {
+      if (!session) {
+        await deleteAttemptById(pendingAttempt._id);
+        await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
+      }
+      throw new AppError(
+        409,
+        'INVALID_SIMULATION_STATE_TRANSITION',
+        'Unable to transition simulated payment attempt state.',
+      );
+    }
+
+    const updatedOrder = await updateOrderAfterSimulation({
+      orderId: orderObjectId,
+      attemptId: transitionedAttempt._id,
+      expectedPaymentStatus: 'SIMULATED_PENDING',
+      paymentStatus: transition.nextStatus,
+      confirmOrder: transition.confirmsOrder,
+      actorRole: 'system',
+      reason: transition.confirmsOrder
+        ? `Payment succeeded (${transitionedAttempt.attemptReference})`
+        : transition.diagnosticMessage,
+      changedAt: now,
+      session,
+    });
+
+    if (!updatedOrder) {
+      if (!session) {
+        await deleteAttemptById(transitionedAttempt._id);
+        await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
+      }
+      throw new AppError(
+        409,
+        'ORDER_UPDATE_CONFLICT',
+        'Unable to update order state after payment simulation.',
+      );
+    }
+
+    const event = await recordSimulationEventIdempotently({
+      eventKey: `evt_${transitionedAttempt.attemptReference}_${transition.nextStatus}`,
+      attemptId: transitionedAttempt._id,
+      orderId: orderObjectId,
+      eventType: transition.eventType,
+      previousStatus: 'SIMULATED_PENDING',
+      nextStatus: transition.nextStatus,
+      result: transition.resultCode,
+      diagnosticMessage: transition.diagnosticMessage,
+      occurredAt: now,
+      session,
+    });
+
+    return {
+      result: {
+        attempt: toPaymentAttemptDto(transitionedAttempt),
+        order: toOrderDto(updatedOrder),
+        events: [event],
+        isSimulated: true,
+        provider: SIMULATION_PROVIDER,
+        paymentNotice: SIMULATION_NOTICE,
+      },
+      created: true,
+    };
   });
-
-  if (!transitionedAttempt) {
-    await deleteAttemptById(pendingAttempt._id);
-    await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
-    throw new AppError(
-      409,
-      'INVALID_SIMULATION_STATE_TRANSITION',
-      'Unable to transition simulated payment attempt state.',
-    );
-  }
-
-  const updatedOrder = await updateOrderAfterSimulation({
-    orderId: orderObjectId,
-    attemptId: transitionedAttempt._id,
-    expectedPaymentStatus: 'SIMULATED_PENDING',
-    paymentStatus: transition.nextStatus,
-    confirmOrder: transition.confirmsOrder,
-    actorRole: 'system',
-    reason: transition.confirmsOrder
-      ? `Payment succeeded (${transitionedAttempt.attemptReference})`
-      : transition.diagnosticMessage,
-    changedAt: now,
-  });
-
-  if (!updatedOrder) {
-    await deleteAttemptById(transitionedAttempt._id);
-    await restoreClaimedOrderPaymentStatus(orderObjectId, previousPaymentStatus);
-    throw new AppError(
-      409,
-      'ORDER_UPDATE_CONFLICT',
-      'Unable to update order state after payment simulation.',
-    );
-  }
-
-  const event = await recordSimulationEventIdempotently({
-    eventKey: `evt_${transitionedAttempt.attemptReference}_${transition.nextStatus}`,
-    attemptId: transitionedAttempt._id,
-    orderId: orderObjectId,
-    eventType: transition.eventType,
-    previousStatus: 'SIMULATED_PENDING',
-    nextStatus: transition.nextStatus,
-    result: transition.resultCode,
-    diagnosticMessage: transition.diagnosticMessage,
-    occurredAt: now,
-  });
-
-  return {
-    result: {
-      attempt: toPaymentAttemptDto(transitionedAttempt),
-      order: toOrderDto(updatedOrder),
-      events: [event],
-      isSimulated: true,
-      provider: SIMULATION_PROVIDER,
-      paymentNotice: SIMULATION_NOTICE,
-    },
-    created: true,
-  };
 }
 
 export async function getCustomerPaymentAttempt(
