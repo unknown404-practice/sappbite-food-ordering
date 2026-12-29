@@ -21,7 +21,7 @@ ENV VITE_ADMIN_URL=${VITE_ADMIN_URL}
 
 RUN npm run build -w @sappbite/contracts && npm run build -w @sappbite/storefront
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 
 ENV API_ORIGIN="http://localhost:4001 http://127.0.0.1:4001"
 COPY apps/storefront/nginx.conf /etc/nginx/templates/default.conf.template
