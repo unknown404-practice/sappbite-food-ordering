@@ -58,8 +58,22 @@ async function buildIdempotentResult(
   }
 
   let events = existingEvents.map(toPaymentSimulationEventDto);
-  if (events.length === 0 && attempt.status !== 'SIMULATED_PENDING') {
-    const transition = resolveScenarioTransition(attempt.scenario);
+  if (
+    events.length === 0 &&
+    attempt.status !== 'SIMULATED_PENDING' &&
+    attempt.status !== 'NOT_STARTED'
+  ) {
+    const statusToFallbackScenario: Record<
+      Exclude<typeof attempt.status, 'SIMULATED_PENDING' | 'NOT_STARTED'>,
+      'APPROVE' | 'DECLINE' | 'CANCEL' | 'TIMEOUT' | 'PROCESSING'
+    > = {
+      SIMULATED_SUCCEEDED: 'APPROVE',
+      SIMULATED_FAILED: 'DECLINE',
+      SIMULATED_CANCELLED: 'CANCEL',
+      SIMULATED_TIMEOUT: 'TIMEOUT',
+      SIMULATED_PROCESSING: 'PROCESSING',
+    };
+    const transition = resolveScenarioTransition(statusToFallbackScenario[attempt.status]);
     const backfilledEvent = await recordSimulationEventIdempotently({
       eventKey: `evt_${attempt.attemptReference}_${attempt.status}`,
       attemptId: attempt._id,

@@ -1039,11 +1039,25 @@ textarea:focus-visible,
   gap: 0.75rem;
 }
 
+.admin-transition-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
 .admin-transition-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
-  margin-top: 0.75rem;
+}
+
+.admin-cancel-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .sim-admin-disclosure {

@@ -1,5 +1,5 @@
 import { DEFAULT_PRICING_POLICY, type CartDto, type FoodDto } from '@sappbite/contracts';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/App';
@@ -1040,5 +1040,86 @@ describe('Storefront Menu Discovery & Cart Experience', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('BUG-12 & BUG-13: allows QuickView qty past 10 up to 50 and deduplicates overlapping Load More items', async () => {
+    const SECOND_FOOD: FoodDto = {
+      ...SALAD_FOOD,
+      id: '65f0c1a9c4b0e12345678905',
+      name: 'Herb Roasted Bowl',
+      slug: 'herb-roasted-bowl',
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/auth/refresh')) {
+        return Promise.resolve(jsonResponse(401, { success: false }));
+      }
+      if (url.includes('/foods?')) {
+        const parsed = new URL(url, 'http://localhost');
+        const page = Number(parsed.searchParams.get('page') ?? '1');
+        if (page === 1) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                items: [SALAD_FOOD],
+                pagination: {
+                  page: 1,
+                  pageSize: 1,
+                  totalItems: 2,
+                  totalPages: 2,
+                  hasNextPage: true,
+                  hasPreviousPage: false,
+                },
+              },
+              meta: { requestId: 'req_p1' },
+            }),
+          );
+        }
+        // Page 2 overlaps SALAD_FOOD and adds SECOND_FOOD
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              items: [SALAD_FOOD, SECOND_FOOD],
+              pagination: {
+                page: 2,
+                pageSize: 1,
+                totalItems: 2,
+                totalPages: 2,
+                hasNextPage: false,
+                hasPreviousPage: true,
+              },
+            },
+            meta: { requestId: 'req_p2' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/menu']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Greek Garden Salad');
+    fireEvent.click(screen.getByRole('button', { name: /load more dishes/i }));
+    await screen.findByText('Herb Roasted Bowl');
+    // Overlapping SALAD_FOOD must be deduplicated
+    expect(screen.getAllByText('Greek Garden Salad')).toHaveLength(1);
+
+    // QuickView qty can increment past 10 up to 50
+    fireEvent.click(screen.getByRole('button', { name: /view details for greek garden salad/i }));
+    const dialog = await screen.findByRole('dialog');
+    const increaseBtn = within(dialog).getByRole('button', { name: /increase quantity/i });
+    for (let i = 1; i < 12; i += 1) {
+      fireEvent.click(increaseBtn);
+    }
+    expect(within(dialog).getByText('12')).toBeInTheDocument();
+    expect(increaseBtn).not.toBeDisabled();
   });
 });

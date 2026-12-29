@@ -503,4 +503,111 @@ describe('Admin Orders & Payment Visibility UI', () => {
     ).not.toBeInTheDocument();
     expect(screen.getAllByText('Failed').length).toBeGreaterThanOrEqual(2);
   });
+
+  it('BUG-09 & BUG-17: renders delivery instructions, sends audit reason, and confirms before cancelling', async () => {
+    const confirmedOrder: OrderDto = {
+      ...PROCESSING_ORDER,
+      orderStatus: 'CONFIRMED',
+      paymentStatus: 'SIMULATED_SUCCEEDED',
+      deliveryAddress: {
+        ...PROCESSING_ORDER.deliveryAddress,
+        instructions: 'Leave at security desk',
+      },
+    };
+    const patchPayloads: Array<{ orderStatus: string; reason?: string }> = [];
+
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const method = init?.method ?? 'GET';
+
+        if (url.includes('/auth/refresh')) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: { user: ADMIN_USER, accessToken: 'admin-jwt', expiresInSeconds: 900 },
+              meta: { requestId: 'req_ref' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${confirmedOrder.id}/payment-history`)) {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: {
+                orderId: confirmedOrder.id,
+                orderNumber: confirmedOrder.orderNumber,
+                orderStatus: confirmedOrder.orderStatus,
+                paymentStatus: confirmedOrder.paymentStatus,
+                isPaymentSimulated: true,
+                paymentNotice: SIMULATION_NOTICE,
+                attempts: [],
+                events: [],
+              },
+              meta: { requestId: 'req_hist' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${confirmedOrder.id}`) && method === 'GET') {
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: confirmedOrder,
+              meta: { requestId: 'req_det' },
+            }),
+          );
+        }
+
+        if (url.endsWith(`/admin/orders/${confirmedOrder.id}/status`) && method === 'PATCH') {
+          const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+            orderStatus: OrderDto['orderStatus'];
+            reason?: string;
+          };
+          patchPayloads.push(body);
+          return Promise.resolve(
+            jsonResponse(200, {
+              success: true,
+              data: { ...confirmedOrder, orderStatus: body.orderStatus },
+              meta: { requestId: 'req_stat' },
+            }),
+          );
+        }
+
+        return Promise.resolve(jsonResponse(404, { success: false }));
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/orders/${confirmedOrder.id}`]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Leave at security desk')).toBeInTheDocument();
+
+    // Clicking Move to CANCELLED opens confirmation without firing PATCH
+    fireEvent.click(screen.getByRole('button', { name: /move to cancelled/i }));
+    expect(screen.getByText(/confirm order cancellation\?/i)).toBeInTheDocument();
+    expect(patchPayloads).toHaveLength(0);
+
+    // Dismissing keeps order
+    fireEvent.click(screen.getByRole('button', { name: /keep order/i }));
+    expect(screen.queryByText(/confirm order cancellation\?/i)).not.toBeInTheDocument();
+
+    // Enter audit reason and confirm cancellation
+    fireEvent.change(screen.getByLabelText(/audit reason/i), {
+      target: { value: 'Customer requested demo tasting cancel' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /move to cancelled/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm cancel/i }));
+
+    expect(await screen.findByText(/order status updated to CANCELLED/i)).toBeInTheDocument();
+    expect(patchPayloads).toEqual([
+      { orderStatus: 'CANCELLED', reason: 'Customer requested demo tasting cancel' },
+    ]);
+  });
 });

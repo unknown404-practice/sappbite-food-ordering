@@ -499,4 +499,11 @@ describe('Admin dashboard and food catalog management UI', () => {
     ).toBeInTheDocument();
     expect(createCalls).toBe(0);
   });
+
+  it('BUG-22: parseRupeesToPaise strips commas, currency symbol, and whitespace', () => {
+    expect(parseRupeesToPaise('₹ 1,200.50')).toBe(120050);
+    expect(parseRupeesToPaise('1,200')).toBe(120000);
+    expect(parseRupeesToPaise('249.99')).toBe(24999);
+    expect(parseRupeesToPaise('abc')).toBeNull();
+  });
 });

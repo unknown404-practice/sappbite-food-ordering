@@ -813,4 +813,44 @@ describe('Payment Simulator & Admin Fulfillment (/api/v1/payments/simulations, /
     expect(customerHistoryRes.status).toBe(200);
     expect(JSON.stringify(customerHistoryRes.body)).not.toContain(adminActorId);
   });
+
+  it('BUG-07: idempotent retry backfills matching event type when resolved PROCESSING attempt has missing events', async () => {
+    const order = await createPendingOrderForCustomer(customerAToken);
+
+    const procRes = await request(app)
+      .post('/api/v1/payments/simulations')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({
+        orderId: order.id,
+        method: 'SIMULATED_CARD',
+        scenario: 'PROCESSING',
+        idempotencyKey: 'sim_backfill_proc_1',
+      });
+    expect(procRes.status).toBe(201);
+    const attemptId = paymentSimulationResponseSchema.parse(procRes.body).data.attempt.id;
+
+    const resolveRes = await request(app)
+      .post(`/api/v1/admin/payment-simulations/${attemptId}/resolve`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ outcome: 'APPROVE' });
+    expect(resolveRes.status).toBe(200);
+
+    // Simulate missing event row from partial standalone write
+    await PaymentSimulationEventModel.deleteMany({ attemptId });
+
+    const retryRes = await request(app)
+      .post('/api/v1/payments/simulations')
+      .set('Authorization', `Bearer ${customerAToken}`)
+      .send({
+        orderId: order.id,
+        method: 'SIMULATED_CARD',
+        scenario: 'PROCESSING',
+        idempotencyKey: 'sim_backfill_proc_1',
+      });
+    expect(retryRes.status).toBe(200);
+    const parsed = paymentSimulationResponseSchema.parse(retryRes.body);
+    expect(parsed.data.events).toHaveLength(1);
+    expect(parsed.data.events[0]?.eventType).toBe('SIMULATION_SUCCEEDED');
+    expect(parsed.data.events[0]?.result).toBe('SUCCEEDED');
+  });
 });

@@ -9,6 +9,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/App';
+import { AuthProvider } from '../src/features/auth/AuthContext';
+import { useAuth } from '../src/features/auth/auth-context';
 import { setAccessToken } from '../src/lib/api-client';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -421,5 +423,129 @@ describe('Storefront Checkout Delivery Form & Order History UI', () => {
     expect(
       await screen.findByText(/one or more items in your cart are currently unavailable\./i),
     ).toBeInTheDocument();
+  });
+
+  it('BUG-24: OrderDetailPage Refresh status button re-fetches updated order status', async () => {
+    let orderFetchCount = 0;
+    const confirmedOrder: OrderDto = {
+      ...SAMPLE_ORDER,
+      orderStatus: 'CONFIRMED',
+      paymentStatus: 'SIMULATED_SUCCEEDED',
+    };
+    const preparingOrder: OrderDto = {
+      ...confirmedOrder,
+      orderStatus: 'PREPARING',
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { user: CUSTOMER_USER, accessToken: 'jwt-refresh-btn', expiresInSeconds: 900 },
+            meta: { requestId: 'req_ref' },
+          }),
+        );
+      }
+      if (url.endsWith('/cart')) {
+        return Promise.resolve(
+          jsonResponse(200, { success: true, data: EMPTY_CART, meta: { requestId: 'req_cart' } }),
+        );
+      }
+      if (url.includes(`/orders/${confirmedOrder.id}`)) {
+        orderFetchCount += 1;
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: orderFetchCount === 1 ? confirmedOrder : preparingOrder,
+            meta: { requestId: `req_ord_${orderFetchCount}` },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, { success: false }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/orders/${confirmedOrder.id}`]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /refresh status/i }));
+    expect(await screen.findByText('Preparing')).toBeInTheDocument();
+  });
+
+  it('BUG-06: revokes newly issued session when logout is called during in-flight login', async () => {
+    let resolveLogin!: (value: Response) => void;
+    let logoutCalls = 0;
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? 'GET';
+      if (url.includes('/auth/refresh')) {
+        return Promise.resolve(
+          jsonResponse(401, {
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'No session' },
+            meta: { requestId: 'req_ref' },
+          }),
+        );
+      }
+      if (url.endsWith('/auth/login') && method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolveLogin = resolve;
+        });
+      }
+      if (url.endsWith('/auth/logout') && method === 'POST') {
+        logoutCalls += 1;
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: { loggedOut: true },
+            meta: { requestId: 'req_logout' },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(404, { success: false }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    let authHandle: ReturnType<typeof useAuth> | null = null;
+    function Probe() {
+      authHandle = useAuth();
+      return null;
+    }
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(authHandle?.status).toBe('unauthenticated'));
+
+    const loginPromise = authHandle!.login({ email: 'alice@example.com', password: 'Password123' });
+    await waitFor(() => expect(resolveLogin).toBeDefined());
+
+    // Logout while login is still in-flight
+    await authHandle!.logout();
+    expect(logoutCalls).toBe(1);
+
+    // Resolve the delayed login response -> must call /auth/logout again to revoke orphan cookie
+    resolveLogin(
+      jsonResponse(200, {
+        success: true,
+        data: { user: CUSTOMER_USER, accessToken: 'orphan-jwt', expiresInSeconds: 900 },
+        meta: { requestId: 'req_login' },
+      }),
+    );
+    await loginPromise;
+    expect(logoutCalls).toBe(2);
+    expect(authHandle!.status).toBe('unauthenticated');
   });
 });
