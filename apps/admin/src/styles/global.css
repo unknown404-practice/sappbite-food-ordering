@@ -901,7 +901,7 @@ textarea:focus-visible,
 .form-grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
+  gap: 1rem;
 }
 
 @media (max-width: 600px) {
@@ -910,13 +910,55 @@ textarea:focus-visible,
   }
 }
 
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.form-field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+
+.form-field input:not([type='checkbox']):not([type='radio']):not([type='file']),
 .form-field select,
 .form-field textarea {
+  width: 100%;
+  min-width: 0;
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 0.95rem;
+  border-radius: 8px;
+  font-size: 0.92rem;
   font-family: inherit;
+  background: var(--surface);
+  color: var(--text);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.form-field input:not([type='checkbox']):not([type='radio']):not([type='file']),
+.form-field select {
+  min-height: 42px;
+}
+
+.form-field input[type='file'] {
+  width: 100%;
+  min-width: 0;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.form-field input:not([type='checkbox']):not([type='radio']):focus,
+.form-field select:focus,
+.form-field textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(29, 78, 137, 0.12);
+  outline: none;
 }
 
 .field-error {
@@ -927,11 +969,43 @@ textarea:focus-visible,
 .upload-box {
   display: grid;
   grid-template-columns: 160px 1fr;
-  gap: 1rem;
-  padding: 0.85rem;
+  gap: 1.15rem;
+  align-items: start;
+  padding: 1rem;
   background: #f8fafc;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
+}
+
+.upload-box-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.upload-box-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.form-checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 0.25rem;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
 }
 
 @media (max-width: 600px) {
